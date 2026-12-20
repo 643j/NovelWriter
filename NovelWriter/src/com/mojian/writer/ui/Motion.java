@@ -1,6 +1,8 @@
 package com.mojian.writer.ui;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
@@ -8,6 +10,7 @@ import android.view.ViewTreeObserver;
 import android.view.animation.Interpolator;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 
 /**
  * Shared motion language for the app: Material 3 emphasized curves, staggered
@@ -101,16 +104,14 @@ public final class Motion {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             return;
         }
-        // The caller rebuilds the shell on every render, so the old content is
-        // detached first; re-attach it to the new host purely as a fade-out
-        // overlay above the incoming screen.
+        // The caller rebuilds the shell on every render, so the outgoing screen
+        // is detached already. Fade a static snapshot above the incoming screen
+        // instead of re-attaching the old view tree: clickable children in an
+        // invisible old tree would otherwise keep stealing touches.
         if (oldView.getParent() instanceof ViewGroup) {
             ((ViewGroup) oldView.getParent()).removeView(oldView);
         }
-        reset(oldView);
         host.addView(newView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        host.addView(oldView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         float drift = Ui.dp(host.getContext(), 14) * Math.signum(direction);
         newView.setAlpha(0f);
@@ -121,16 +122,44 @@ public final class Motion {
                 .setDuration(FADE_DURATION_MS + 40L)
                 .setInterpolator(EMPHASIZED_DECELERATE)
                 .start();
-        oldView.animate()
+
+        final Bitmap snapshot = snapshot(oldView);
+        if (snapshot == null) {
+            return;
+        }
+        final ImageView fade = new ImageView(host.getContext());
+        fade.setImageBitmap(snapshot);
+        fade.setScaleType(ImageView.ScaleType.FIT_XY);
+        host.addView(fade, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        final Runnable cleanup = () -> {
+            fade.animate().cancel();
+            if (fade.getParent() == host) host.removeView(fade);
+            if (!snapshot.isRecycled()) snapshot.recycle();
+        };
+        fade.animate()
                 .alpha(0f)
-                .translationX(-drift)
                 .setDuration(FADE_DURATION_MS - 40L)
                 .setInterpolator(EMPHASIZED_ACCELERATE)
-                .withEndAction(() -> {
-                    // Guard: only detach the overlay when it is still our child.
-                    if (oldView.getParent() == host) host.removeView(oldView);
-                })
+                .withEndAction(cleanup)
                 .start();
+        // Guaranteed cleanup even if the animator is interrupted mid-flight.
+        host.postDelayed(cleanup, FADE_DURATION_MS + 120L);
+    }
+
+    /** Captures a laid-out view into a bitmap for a lightweight fade overlay. */
+    private static Bitmap snapshot(View view) {
+        int width = view.getWidth();
+        int height = view.getHeight();
+        if (width <= 0 || height <= 0) return null;
+        try {
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            view.draw(canvas);
+            return bitmap;
+        } catch (RuntimeException | OutOfMemoryError e) {
+            return null;
+        }
     }
 
     /**

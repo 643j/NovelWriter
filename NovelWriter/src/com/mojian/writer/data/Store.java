@@ -37,6 +37,7 @@ import java.util.UUID;
 public class Store {
     private static final String PREFS = "mojian_prefs";
     private static final String KEY_THEME = "theme_mode";
+    private static final String KEY_SCHEME = "color_scheme";
     private static final String KEY_FONT_SIZE = "font_size";
     private static final String KEY_LINE_SPACING = "line_spacing";
     private static final String KEY_PAPER = "paper_style";
@@ -240,10 +241,13 @@ public class Store {
     public int getThemeMode() { return prefs.getInt(KEY_THEME, 0); }
     public void setThemeMode(int mode) { prefs.edit().putInt(KEY_THEME, mode).apply(); }
 
+    public int getColorScheme() { return prefs.getInt(KEY_SCHEME, 0); }
+    public void setColorScheme(int scheme) { prefs.edit().putInt(KEY_SCHEME, scheme).apply(); }
+
     public int getFontSize() { return prefs.getInt(KEY_FONT_SIZE, 18); }
     public void setFontSize(int size) { prefs.edit().putInt(KEY_FONT_SIZE, size).apply(); }
 
-    public float getLineSpacing() { return prefs.getFloat(KEY_LINE_SPACING, 1.8f); }
+    public float getLineSpacing() { return prefs.getFloat(KEY_LINE_SPACING, 1.5f); }
     public void setLineSpacing(float spacing) { prefs.edit().putFloat(KEY_LINE_SPACING, spacing).apply(); }
 
     public int getPaperStyle() { return prefs.getInt(KEY_PAPER, 0); }

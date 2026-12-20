@@ -119,6 +119,13 @@ public class HomeScreen {
 
         root.addView(page);
 
+        // Soft fade behind the FAB so scrolling cards never collide harshly.
+        View scrim = new View(host);
+        scrim.setBackground(Ui.verticalGradient(Theme.alpha(p.background, 0f), p.background));
+        FrameLayout.LayoutParams scrimLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 96), Gravity.BOTTOM);
+        root.addView(scrim, scrimLp);
+
         LinearLayout fab = Widgets.extendedFab(host, p, "新建作品", R.drawable.ic_add);
         fab.setOnClickListener(v -> showNewBookSheet());
         FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
@@ -255,16 +262,11 @@ public class HomeScreen {
         chlp.topMargin = Ui.dp(host, 4);
         info.addView(chapterView, chlp);
 
-        LinearLayout actionRow = Ui.row(host);
-        LinearLayout.LayoutParams arlp = Ui.matchWrap();
-        arlp.topMargin = Ui.dp(host, 10);
-        info.addView(actionRow, arlp);
-
-        String meta = currentBook.chapters.size() + " 章 · 最近编辑 " + Ui.formatRelativeTime(currentBook.updatedAt);
+        String meta = currentBook.chapters.size() + " 章 · "
+                + (twoPane ? "最近编辑 " : "") + Ui.formatRelativeTime(currentBook.updatedAt);
         TextView metaView = Ui.text(host, meta, 11, Theme.alpha(Color.WHITE, 0.66f), 500);
         metaView.setSingleLine(true);
         metaView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        actionRow.addView(metaView, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         LinearLayout writeButton = whiteButton("继续写作", R.drawable.ic_edit);
         writeButton.setOnClickListener(v -> {
@@ -275,7 +277,27 @@ public class HomeScreen {
                 host.openEditor(currentBook.id, created.id);
             }
         });
-        actionRow.addView(writeButton, Ui.wrapWrap());
+
+        boolean compactMeta = Ui.screenWidthDp(host) < 360;
+        LinearLayout actionRow = Ui.row(host);
+        if (compactMeta) {
+            // Ultra-narrow cards have no room for meta + button on one line:
+            // give the meta its own row so the timestamp is never truncated.
+            LinearLayout.LayoutParams mlp = Ui.matchWrap();
+            mlp.topMargin = Ui.dp(host, 8);
+            info.addView(metaView, mlp);
+            actionRow.setGravity(Gravity.END);
+            LinearLayout.LayoutParams arlp = Ui.matchWrap();
+            arlp.topMargin = Ui.dp(host, 6);
+            info.addView(actionRow, arlp);
+            actionRow.addView(writeButton, Ui.wrapWrap());
+        } else {
+            LinearLayout.LayoutParams arlp = Ui.matchWrap();
+            arlp.topMargin = Ui.dp(host, 10);
+            info.addView(actionRow, arlp);
+            actionRow.addView(metaView, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            actionRow.addView(writeButton, Ui.wrapWrap());
+        }
 
         card.addView(row, Ui.matchWrap());
         return card;

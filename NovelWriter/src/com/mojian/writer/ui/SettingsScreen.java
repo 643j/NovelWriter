@@ -160,6 +160,53 @@ public class SettingsScreen {
         tlp.topMargin = Ui.dp(host, 10);
         card.addView(themeSeg, tlp);
 
+        card.addView(divider(Ui.dp(host, 16), Ui.dp(host, 14)));
+
+        card.addView(Ui.text(host, "配色方案", 15, p.onSurface, 600), Ui.matchWrap());
+        final int[] selectedScheme = {Theme.clampScheme(store.getColorScheme())};
+        TextView schemeSub = Ui.text(host, schemeSummary(selectedScheme[0]),
+                12, p.onSurfaceVariant, 500);
+        schemeSub.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams sclp = Ui.wrapWrap();
+        sclp.topMargin = Ui.dp(host, 3);
+        card.addView(schemeSub, sclp);
+
+        final LinearLayout[] schemeTiles = new LinearLayout[Theme.SCHEME_COUNT];
+        final TextView[] schemeLabels = new TextView[Theme.SCHEME_COUNT];
+        LinearLayout schemeGrid = Ui.column(host);
+        LinearLayout.LayoutParams sglp = Ui.matchWrap();
+        sglp.topMargin = Ui.dp(host, 10);
+        card.addView(schemeGrid, sglp);
+        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
+            LinearLayout row = Ui.row(host);
+            row.setGravity(Gravity.TOP);
+            for (int col = 0; col < 3; col++) {
+                final int idx = rowIndex * 3 + col;
+                if (idx >= Theme.SCHEME_COUNT) break;
+                LinearLayout tile = buildSchemeTile(idx, idx == selectedScheme[0]);
+                TextView label = (TextView) tile.getTag();
+                schemeTiles[idx] = tile;
+                schemeLabels[idx] = label;
+                tile.setOnClickListener(v -> {
+                    if (selectedScheme[0] == idx) return;
+                    int oldIndex = selectedScheme[0];
+                    selectedScheme[0] = idx;
+                    styleSchemeTile(schemeTiles[oldIndex], schemeLabels[oldIndex], false);
+                    styleSchemeTile(schemeTiles[idx], schemeLabels[idx], true);
+                    schemeSub.setText(schemeSummary(idx));
+                    store.setColorScheme(idx);
+                    host.applyThemeChange();
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (col > 0) lp.setMarginStart(Ui.dp(host, 8));
+                row.addView(tile, lp);
+            }
+            LinearLayout.LayoutParams rlp = Ui.matchWrap();
+            if (rowIndex > 0) rlp.topMargin = Ui.dp(host, 8);
+            schemeGrid.addView(row, rlp);
+        }
+
         card.addView(divider(Ui.dp(host, 16), Ui.dp(host, 16)));
 
         LinearLayout sizeRow = Ui.row(host);
@@ -216,7 +263,7 @@ public class SettingsScreen {
 
         card.addView(Ui.text(host, "默认纸张", 15, p.onSurface, 600), Ui.matchWrap());
         SegmentedView paperSeg = new SegmentedView(host, p,
-                new String[]{"跟随主题", "羊皮纸", "护眼绿"}, selectedPaper[0], index -> {
+                new String[]{"跟随主题", "羊皮纸", "护眼绿", "石墨"}, selectedPaper[0], index -> {
                     selectedPaper[0] = index;
                     store.setPaperStyle(index);
                     applyPreview[0].run();
@@ -230,6 +277,56 @@ public class SettingsScreen {
         psub.topMargin = Ui.dp(host, 8);
         card.addView(paperSub, psub);
         return card;
+    }
+
+    private String schemeSummary(int scheme) {
+        int s = Theme.clampScheme(scheme);
+        return "当前：" + Theme.SCHEME_NAMES[s] + " · " + Theme.SCHEME_DESCRIPTIONS[s];
+    }
+
+    private LinearLayout buildSchemeTile(int scheme, boolean selected) {
+        LinearLayout tile = Ui.row(host);
+        tile.setGravity(Gravity.CENTER);
+        tile.setMinimumHeight(Ui.dp(host, 44));
+        tile.setPadding(Ui.dp(host, 8), Ui.dp(host, 8), Ui.dp(host, 8), Ui.dp(host, 8));
+        tile.setClickable(true);
+        tile.setFocusable(true);
+        tile.setClipToOutline(true);
+
+        FrameLayout swatch = new FrameLayout(host);
+        swatch.setBackground(Ui.gradient(Theme.swatchStart(scheme), Theme.swatchEnd(scheme),
+                Ui.dp(host, 999)));
+        LinearLayout.LayoutParams swlp = new LinearLayout.LayoutParams(
+                Ui.dp(host, 22), Ui.dp(host, 22));
+        swlp.setMarginEnd(Ui.dp(host, 7));
+        tile.addView(swatch, swlp);
+
+        TextView label = Ui.text(host, Theme.SCHEME_NAMES[Theme.clampScheme(scheme)],
+                12, p.onSurfaceVariant, 600);
+        label.setSingleLine(true);
+        tile.addView(label);
+        tile.setTag(label);
+        styleSchemeTile(tile, label, selected);
+        return tile;
+    }
+
+    private void styleSchemeTile(LinearLayout tile, TextView label, boolean selected) {
+        if (tile == null || label == null) return;
+        if (selected) {
+            tile.setBackground(Ui.ripple(
+                    Ui.roundedStroke(p.primaryContainer, p.primary,
+                            Ui.dp(host, 1.5f), Ui.dp(host, 16)),
+                    Theme.alpha(p.onPrimaryContainer, 0.12f)));
+            label.setTextColor(p.onPrimaryContainer);
+            label.setTypeface(Ui.typeface("sans-serif", 700));
+        } else {
+            tile.setBackground(Ui.ripple(
+                    Ui.roundedStroke(p.surfaceContainer,
+                            Theme.alpha(p.outlineVariant, 0.55f),
+                            Ui.dp(host, 1), Ui.dp(host, 16)), p.ripple));
+            label.setTextColor(p.onSurfaceVariant);
+            label.setTypeface(Ui.typeface("sans-serif", 600));
+        }
     }
 
     private String themeModeSummary(int mode) {
@@ -250,6 +347,9 @@ public class SettingsScreen {
             return p.dark
                     ? new int[]{Color.parseColor("#131C16"), Color.parseColor("#DCE9DC")}
                     : new int[]{Color.parseColor("#E9F2E7"), Color.parseColor("#253429")};
+        }
+        if (style == 3) {
+            return new int[]{Color.parseColor("#1B1D1F"), Color.parseColor("#E4E6E8")};
         }
         return new int[]{p.surfaceContainer, p.onSurface};
     }
@@ -410,7 +510,7 @@ public class SettingsScreen {
 
         LinearLayout titles = Ui.column(host);
         titles.addView(Ui.serif(host, "墨笺", 22, p.onSurface, 700));
-        TextView version = Ui.text(host, "版本 1.2.0 · Material Design 3", 12, p.onSurfaceVariant, 500);
+        TextView version = Ui.text(host, "版本 1.3.0 · Material Design 3", 12, p.onSurfaceVariant, 500);
         LinearLayout.LayoutParams vlp = Ui.wrapWrap();
         vlp.topMargin = Ui.dp(host, 3);
         titles.addView(version, vlp);
@@ -472,7 +572,8 @@ public class SettingsScreen {
         sb.setProgressTintList(ColorStateList.valueOf(p.primary));
         sb.setProgressBackgroundTintList(ColorStateList.valueOf(p.surfaceHighest));
         sb.setThumbTintList(ColorStateList.valueOf(p.primary));
-        sb.setPadding(0, Ui.dp(host, 6), 0, Ui.dp(host, 6));
+        // Horizontal padding keeps the thumb fully visible at min / max values.
+        sb.setPadding(Ui.dp(host, 12), Ui.dp(host, 6), Ui.dp(host, 12), Ui.dp(host, 6));
         return sb;
     }
 }

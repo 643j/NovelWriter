@@ -102,7 +102,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = new Store(this);
-        p = Theme.current(this, store.getThemeMode());
+        p = Theme.current(this, store.getThemeMode(), store.getColorScheme());
         useRail = Ui.useRail(this);
         twoPane = Ui.twoPane(this);
 
@@ -208,7 +208,7 @@ public class MainActivity extends Activity {
 
         useRail = Ui.useRail(this);
         twoPane = Ui.twoPane(this);
-        p = Theme.current(this, store.getThemeMode());
+        p = Theme.current(this, store.getThemeMode(), store.getColorScheme());
         validateRoute();
 
         if (screen == SCREEN_EDITOR) {
@@ -313,7 +313,7 @@ public class MainActivity extends Activity {
 
         rail.addView(Ui.spacer(this));
 
-        TextView version = Ui.text(this, "v1.2", 10, p.outline, 600);
+        TextView version = Ui.text(this, "v1.3", 10, p.outline, 600);
         rail.addView(version);
         return rail;
     }
@@ -595,10 +595,10 @@ public class MainActivity extends Activity {
 
     public void applyThemeChange() {
         if (root == null) return;
-        Theme.Palette next = Theme.current(this, store.getThemeMode());
+        Theme.Palette next = Theme.current(this, store.getThemeMode(), store.getColorScheme());
         // "跟随系统" and the matching explicit mode share a palette. Let the
         // selection pill glide without needlessly rebuilding the screen.
-        if (next.dark == p.dark) return;
+        if (next.dark == p.dark && next.scheme == p.scheme) return;
 
         cancelPendingThemeTransition();
         final int token = themeTransitionToken;

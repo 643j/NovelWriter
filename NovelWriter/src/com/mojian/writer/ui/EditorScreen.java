@@ -148,7 +148,16 @@ public class EditorScreen {
     }
 
     private void resolveEditorColors() {
-        if (paperStyle == 1) {
+        if (paperStyle == 3) {
+            // 石墨纸张：始终是深色书写面，与系统深浅主题无关。
+            editorBg = Color.parseColor("#1B1D1F");
+            editorText = Color.parseColor("#E4E6E8");
+            editorMuted = Color.parseColor("#A9AEB4");
+            editorSurface = Color.parseColor("#232629");
+            editorBar = Color.parseColor("#202326");
+            editorOutline = Color.parseColor("#3D4145");
+            editorAccent = Color.parseColor("#B9C2CC");
+        } else if (paperStyle == 1) {
             if (p.dark) {
                 editorBg = Color.parseColor("#1F1B15");
                 editorText = Color.parseColor("#EDE4D3");
@@ -1051,7 +1060,7 @@ public class EditorScreen {
         content.addView(paperLabel, plp);
 
         SegmentedView papers = new SegmentedView(host, p,
-                new String[]{"跟随主题", "羊皮纸", "护眼绿"}, paperStyle, index -> {
+                new String[]{"跟随主题", "羊皮纸", "护眼绿", "石墨"}, paperStyle, index -> {
                     paperStyle = index;
                     store.setPaperStyle(index);
                     applyPaperColors();
@@ -1074,7 +1083,8 @@ public class EditorScreen {
         sb.setProgressTintList(ColorStateList.valueOf(p.primary));
         sb.setProgressBackgroundTintList(ColorStateList.valueOf(p.surfaceHighest));
         sb.setThumbTintList(ColorStateList.valueOf(p.primary));
-        sb.setPadding(0, Ui.dp(host, 6), 0, Ui.dp(host, 6));
+        // Horizontal padding keeps the thumb fully visible at min / max values.
+        sb.setPadding(Ui.dp(host, 12), Ui.dp(host, 6), Ui.dp(host, 12), Ui.dp(host, 6));
         return sb;
     }
 

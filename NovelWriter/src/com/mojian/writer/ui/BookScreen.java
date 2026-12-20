@@ -115,6 +115,13 @@ public class BookScreen {
 
         root.addView(page);
 
+        // Soft fade behind the FAB so the last chapter card stays readable.
+        View scrim = new View(host);
+        scrim.setBackground(Ui.verticalGradient(Theme.alpha(p.background, 0f), p.background));
+        FrameLayout.LayoutParams scrimLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 96), Gravity.BOTTOM);
+        root.addView(scrim, scrimLp);
+
         LinearLayout fab = Widgets.extendedFab(host, p, "新建章节", R.drawable.ic_add);
         fab.setOnClickListener(v -> addChapter(book));
         FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(

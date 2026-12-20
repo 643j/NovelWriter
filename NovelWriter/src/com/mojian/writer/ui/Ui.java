@@ -96,6 +96,14 @@ public final class Ui {
         return gd;
     }
 
+    /** Top-to-bottom gradient used as a soft scrim behind floating actions. */
+    public static GradientDrawable verticalGradient(int top, int bottom) {
+        GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{top, bottom});
+        gd.setShape(GradientDrawable.RECTANGLE);
+        return gd;
+    }
+
     public static Drawable ripple(Drawable content, int rippleColor) {
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, null);
     }

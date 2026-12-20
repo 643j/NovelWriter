@@ -174,10 +174,20 @@ public class StatsScreen {
         valueRow.addView(unit, ulp);
         info.addView(valueRow, vrlp);
 
-        String message = today >= goal
-                ? "目标 " + Ui.formatNumber(goal) + " 字 · 已达成，太棒了！"
-                : "目标 " + Ui.formatNumber(goal) + " 字 · 还差 "
-                        + Ui.formatNumber(goal - today) + " 字";
+        String message;
+        if (twoPane) {
+            message = today >= goal
+                    ? "目标 " + Ui.formatNumber(goal) + " 字 · 已达成，太棒了！"
+                    : "目标 " + Ui.formatNumber(goal) + " 字 · 还差 "
+                            + Ui.formatNumber(goal - today) + " 字";
+        } else {
+            // Keep the two figures on separate lines on phones so a lone "字"
+            // never wraps onto a third line next to the ring.
+            message = today >= goal
+                    ? "目标 " + Ui.formatNumber(goal) + " 字\n今日目标已达成"
+                    : "目标 " + Ui.formatNumber(goal) + " 字\n还差 "
+                            + Ui.formatNumber(goal - today) + " 字";
+        }
         TextView msg = Ui.text(host, message, 12,
                 Theme.alpha(p.onPrimaryContainer, 0.80f), 500);
         msg.setLineSpacing(0, 1.15f);
