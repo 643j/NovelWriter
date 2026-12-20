@@ -1,0 +1,747 @@
+package com.mojian.writer.ui;
+
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import com.mojian.writer.MainActivity;
+import com.mojian.writer.R;
+import com.mojian.writer.data.Store;
+import com.mojian.writer.model.Book;
+import com.mojian.writer.model.Chapter;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** Bookshelf / home destination. */
+public class HomeScreen {
+    private static final String[] GENRES = {"都市", "悬疑", "科幻", "奇幻", "言情", "治愈"};
+
+    private final MainActivity host;
+    private final Store store;
+    private final Theme.Palette p;
+    private final boolean twoPane;
+    private final boolean grid;
+
+    private LinearLayout shelfContainer;
+    private EditText searchField;
+    private ImageView clearSearch;
+    private String query = "";
+
+    public HomeScreen(MainActivity host) {
+        this.host = host;
+        this.store = host.store();
+        this.p = host.palette();
+        this.twoPane = Ui.twoPane(host);
+        this.grid = twoPane && Ui.twoColumnBooks(host);
+    }
+
+    public View build() {
+        FrameLayout root = new FrameLayout(host);
+        root.setBackgroundColor(p.background);
+
+        LinearLayout page = Ui.column(host);
+        page.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        page.addView(buildTopBar(), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView scroll = new ScrollView(host);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+        page.addView(scroll, slp);
+
+        FrameLayout scrollInner = new FrameLayout(host);
+        LinearLayout content = Ui.column(host);
+        int avail = Ui.screenWidthPx(host) - (Ui.useRail(host) ? Ui.dp(host, 88) : 0);
+        int contentW = Math.min(Ui.dp(host, 1320), avail);
+        int padH = twoPane ? Ui.dp(host, 32) : Ui.dp(host, 20);
+        content.setPadding(padH, Ui.dp(host, 6), padH, Ui.dp(host, 104));
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
+                contentW, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        scrollInner.addView(content, clp);
+        scroll.addView(scrollInner, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (twoPane) {
+            LinearLayout columns = Ui.row(host);
+            columns.setGravity(Gravity.TOP);
+            LinearLayout left = Ui.column(host);
+            LinearLayout right = Ui.column(host);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.42f);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.58f);
+            rlp.setMarginStart(Ui.dp(host, 24));
+            columns.addView(left, llp);
+            columns.addView(right, rlp);
+            content.addView(columns, Ui.matchWrap());
+
+            left.addView(buildContinueCard(), Ui.matchWrap());
+            LinearLayout.LayoutParams srp = Ui.matchWrap();
+            srp.topMargin = Ui.dp(host, 14);
+            left.addView(buildStatsRow(), srp);
+            LinearLayout.LayoutParams tip = Ui.matchWrap();
+            tip.topMargin = Ui.dp(host, 14);
+            left.addView(buildReminderCard(), tip);
+
+            right.addView(buildShelfSection(), Ui.matchWrap());
+        } else {
+            content.addView(buildContinueCard(), Ui.matchWrap());
+            LinearLayout.LayoutParams srp = Ui.matchWrap();
+            srp.topMargin = Ui.dp(host, 14);
+            content.addView(buildStatsRow(), srp);
+            LinearLayout.LayoutParams sec = Ui.matchWrap();
+            sec.topMargin = Ui.dp(host, 22);
+            content.addView(buildShelfSection(), sec);
+        }
+
+        root.addView(page);
+
+        LinearLayout fab = Widgets.extendedFab(host, p, "新建作品", R.drawable.ic_add);
+        fab.setOnClickListener(v -> showNewBookSheet());
+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        flp.setMargins(0, 0, Ui.dp(host, 24), Ui.dp(host, 22));
+        root.addView(fab, flp);
+
+        return root;
+    }
+
+    private View buildTopBar() {
+        LinearLayout bar = Ui.row(host);
+        bar.setPadding(Ui.dp(host, twoPane ? 32 : 18), Ui.dp(host, 12),
+                Ui.dp(host, twoPane ? 32 : 14), Ui.dp(host, 8));
+        bar.setBackgroundColor(p.background);
+
+        FrameLayout badge = Widgets.logoBadge(host, p, twoPane ? 38 : 34);
+        bar.addView(badge);
+
+        LinearLayout titles = Ui.column(host);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.setMarginStart(Ui.dp(host, 12));
+        TextView title = Ui.serif(host, "墨笺", 21, p.onSurface, 700);
+        TextView subtitle = Ui.text(host, "让故事自然生长", 11, p.onSurfaceVariant, 500);
+        LinearLayout.LayoutParams slp = Ui.wrapWrap();
+        slp.topMargin = Ui.dp(host, 2);
+        titles.addView(title, Ui.wrapWrap());
+        titles.addView(subtitle, slp);
+        bar.addView(titles, tlp);
+
+        int today = store.getDailyWords(java.time.LocalDate.now());
+        TextView chip = Ui.text(host, "今日 " + Ui.formatNumber(today) + " 字", 12,
+                p.onPrimaryContainer, 700);
+        chip.setPadding(Ui.dp(host, 13), Ui.dp(host, 8), Ui.dp(host, 13), Ui.dp(host, 8));
+        chip.setBackground(Ui.selectable(p.primaryContainer, Ui.dp(host, 999),
+                Theme.alpha(p.onPrimaryContainer, 0.14f)));
+        chip.setClickable(true);
+        chip.setOnClickListener(v -> host.showTab(MainActivity.TAB_STATS));
+        bar.addView(chip);
+        return bar;
+    }
+
+    private View buildContinueCard() {
+        Book book = store.findBook(store.getLastBookId());
+        if (book == null) {
+            List<Book> sorted = store.getBooksSorted();
+            if (!sorted.isEmpty()) book = sorted.get(0);
+        }
+
+        LinearLayout card = Ui.column(host);
+        card.setPadding(Ui.dp(host, 20), Ui.dp(host, 18), Ui.dp(host, 20), Ui.dp(host, 18));
+        card.setClipToOutline(true);
+
+        if (book == null) {
+            GradientDrawable bg = Ui.gradient(p.primary,
+                    Theme.blend(p.primary, Color.BLACK, 0.36f), Ui.dp(host, 28));
+            card.setBackground(Ui.ripple(bg, Theme.alpha(Color.WHITE, 0.12f)));
+            TextView label = Ui.text(host, "开始创作", 11, Theme.alpha(Color.WHITE, 0.78f), 700);
+            label.setLetterSpacing(0.06f);
+            card.addView(label, Ui.wrapWrap());
+            TextView title = Ui.serif(host, "写下你的第一本书", 23, Color.WHITE, 700);
+            LinearLayout.LayoutParams tlp = Ui.wrapWrap();
+            tlp.topMargin = Ui.dp(host, 6);
+            card.addView(title, tlp);
+            TextView sub = Ui.text(host, "灵感不必等准备好，先从一个名字开始。", 13,
+                    Theme.alpha(Color.WHITE, 0.82f), 500);
+            sub.setLineSpacing(0, 1.2f);
+            LinearLayout.LayoutParams slp = Ui.wrapWrap();
+            slp.topMargin = Ui.dp(host, 6);
+            card.addView(sub, slp);
+
+            LinearLayout btn = whiteButton("新建作品", R.drawable.ic_add);
+            btn.setOnClickListener(v -> showNewBookSheet());
+            LinearLayout.LayoutParams blp = Ui.wrapWrap();
+            blp.topMargin = Ui.dp(host, 16);
+            card.addView(btn, blp);
+            return card;
+        }
+
+        final Book currentBook = book;
+        Chapter chapter = currentBook.findChapter(store.getLastChapterId());
+        if (chapter == null) chapter = currentBook.latestChapter();
+        if (chapter == null && !currentBook.chapters.isEmpty()) chapter = currentBook.chapters.get(0);
+        final Chapter currentChapter = chapter;
+
+        GradientDrawable bg = Ui.gradient(CoverView.coverStart(currentBook.coverStyle),
+                CoverView.coverEnd(currentBook.coverStyle), Ui.dp(host, 28));
+        card.setBackground(Ui.ripple(bg, Theme.alpha(Color.WHITE, 0.10f)));
+        card.setClickable(true);
+        card.setOnClickListener(v -> host.openBook(currentBook.id));
+
+        LinearLayout row = Ui.row(host);
+        row.setGravity(Gravity.TOP);
+
+        CoverView cover = new CoverView(host);
+        cover.setCornerRadiusDp(12);
+        cover.setBook(currentBook.displayTitle(), currentBook.genre, currentBook.coverStyle);
+        LinearLayout.LayoutParams cvlp = new LinearLayout.LayoutParams(Ui.dp(host, 60), Ui.dp(host, 84));
+        cvlp.setMarginEnd(Ui.dp(host, 16));
+        row.addView(cover, cvlp);
+
+        LinearLayout info = Ui.column(host);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        row.addView(info, ilp);
+
+        LinearLayout topRow = Ui.row(host);
+        TextView label = Ui.text(host, "继续创作", 11, Theme.alpha(Color.WHITE, 0.80f), 700);
+        label.setLetterSpacing(0.06f);
+        topRow.addView(label);
+        topRow.addView(Ui.spacer(host));
+        TextView words = Ui.text(host, Ui.formatNumber(currentBook.wordCount()) + " 字", 11,
+                Theme.alpha(Color.WHITE, 0.72f), 600);
+        topRow.addView(words);
+        info.addView(topRow, Ui.matchWrap());
+
+        TextView title = Ui.serif(host, currentBook.displayTitle(), 20, Color.WHITE, 700);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams tlp = Ui.matchWrap();
+        tlp.topMargin = Ui.dp(host, 5);
+        info.addView(title, tlp);
+
+        String chapterLine = currentChapter == null ? "还没有章节，点击开始第一章"
+                : currentChapter.displayTitle() + " · " + Ui.formatNumber(currentChapter.wordCount()) + " 字";
+        TextView chapterView = Ui.text(host, chapterLine, 12,
+                Theme.alpha(Color.WHITE, 0.80f), 500);
+        chapterView.setSingleLine(true);
+        chapterView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams chlp = Ui.matchWrap();
+        chlp.topMargin = Ui.dp(host, 4);
+        info.addView(chapterView, chlp);
+
+        LinearLayout actionRow = Ui.row(host);
+        LinearLayout.LayoutParams arlp = Ui.matchWrap();
+        arlp.topMargin = Ui.dp(host, 10);
+        info.addView(actionRow, arlp);
+
+        String meta = currentBook.chapters.size() + " 章 · 最近编辑 " + Ui.formatRelativeTime(currentBook.updatedAt);
+        TextView metaView = Ui.text(host, meta, 11, Theme.alpha(Color.WHITE, 0.66f), 500);
+        metaView.setSingleLine(true);
+        metaView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        actionRow.addView(metaView, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout writeButton = whiteButton("继续写作", R.drawable.ic_edit);
+        writeButton.setOnClickListener(v -> {
+            if (currentChapter != null) {
+                host.openEditor(currentBook.id, currentChapter.id);
+            } else {
+                Chapter created = store.createChapter(currentBook);
+                host.openEditor(currentBook.id, created.id);
+            }
+        });
+        actionRow.addView(writeButton, Ui.wrapWrap());
+
+        card.addView(row, Ui.matchWrap());
+        return card;
+    }
+
+    private LinearLayout whiteButton(String label, int iconRes) {
+        LinearLayout b = Ui.row(host);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(Ui.dp(host, 13), 0, Ui.dp(host, 15), 0);
+        b.setMinimumHeight(Ui.dp(host, 38));
+        b.setBackground(Ui.selectable(Color.parseColor("#FFF9EF"), Ui.dp(host, 999),
+                Theme.alpha(Color.BLACK, 0.12f)));
+        b.setClickable(true);
+        b.setFocusable(true);
+        ImageView icon = Widgets.icon(host, iconRes, Color.parseColor("#173B30"), 16);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(host, 16), Ui.dp(host, 16));
+        ilp.setMarginEnd(Ui.dp(host, 6));
+        b.addView(icon, ilp);
+        b.addView(Ui.text(host, label, 13, Color.parseColor("#173B30"), 700));
+        return b;
+    }
+
+    private View buildStatsRow() {
+        LinearLayout row = Ui.row(host);
+        row.setGravity(Gravity.TOP);
+
+        int today = store.getDailyWords(java.time.LocalDate.now());
+        int goal = Math.max(1, store.getDailyGoal());
+        int streak = store.getStreak();
+        int weekTotal = store.weekTotal();
+
+        LinearLayout cardA = Ui.column(host);
+        cardA.setBackground(Ui.roundedStroke(p.surfaceLow,
+                Theme.alpha(p.outlineVariant, 0.55f), Ui.dp(host, 1), Ui.dp(host, 20)));
+        cardA.setPadding(Ui.dp(host, 15), Ui.dp(host, 14), Ui.dp(host, 15), Ui.dp(host, 14));
+        cardA.setClipToOutline(true);
+
+        cardA.addView(Ui.text(host, "今日创作", 12, p.onSurfaceVariant, 600));
+        LinearLayout numA = Ui.row(host);
+        numA.setGravity(Gravity.BOTTOM);
+        LinearLayout.LayoutParams nalp = Ui.wrapWrap();
+        nalp.topMargin = Ui.dp(host, 6);
+        TextView bigA = Ui.text(host, Ui.formatNumber(today), 25, p.onSurface, 700);
+        TextView unitA = Ui.text(host, " 字", 12, p.onSurfaceVariant, 600);
+        LinearLayout.LayoutParams ualp = Ui.wrapWrap();
+        ualp.bottomMargin = Ui.dp(host, 4);
+        numA.addView(bigA, Ui.wrapWrap());
+        numA.addView(unitA, ualp);
+        cardA.addView(numA, nalp);
+
+        LinearProgressView bar = new LinearProgressView(host);
+        bar.setColors(p.surfaceHigh, p.primary);
+        bar.setProgress((float) today / goal);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 7));
+        blp.topMargin = Ui.dp(host, 10);
+        cardA.addView(bar, blp);
+
+        TextView goalText = Ui.text(host, "目标 " + Ui.formatNumber(goal) + " 字", 11,
+                p.onSurfaceVariant, 500);
+        LinearLayout.LayoutParams glp = Ui.wrapWrap();
+        glp.topMargin = Ui.dp(host, 7);
+        cardA.addView(goalText, glp);
+
+        LinearLayout cardB = Ui.column(host);
+        cardB.setBackground(Ui.roundedStroke(p.surfaceLow,
+                Theme.alpha(p.outlineVariant, 0.55f), Ui.dp(host, 1), Ui.dp(host, 20)));
+        cardB.setPadding(Ui.dp(host, 15), Ui.dp(host, 14), Ui.dp(host, 15), Ui.dp(host, 14));
+        cardB.setClipToOutline(true);
+
+        LinearLayout labelB = Ui.row(host);
+        labelB.addView(Ui.text(host, "连续创作", 12, p.onSurfaceVariant, 600),
+                Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        FrameLayout flameCircle = new FrameLayout(host);
+        flameCircle.setBackground(Ui.rounded(p.secondaryContainer, Ui.dp(host, 999)));
+        ImageView flame = Widgets.icon(host, R.drawable.ic_flame, p.secondary, 15);
+        flameCircle.addView(flame, new FrameLayout.LayoutParams(
+                Ui.dp(host, 15), Ui.dp(host, 15), Gravity.CENTER));
+        labelB.addView(flameCircle, new LinearLayout.LayoutParams(Ui.dp(host, 27), Ui.dp(host, 27)));
+        cardB.addView(labelB, Ui.matchWrap());
+
+        LinearLayout numB = Ui.row(host);
+        numB.setGravity(Gravity.BOTTOM);
+        LinearLayout.LayoutParams nblp = Ui.wrapWrap();
+        nblp.topMargin = Ui.dp(host, 5);
+        TextView bigB = Ui.text(host, String.valueOf(streak), 25, p.onSurface, 700);
+        TextView unitB = Ui.text(host, " 天", 12, p.onSurfaceVariant, 600);
+        LinearLayout.LayoutParams ublp = Ui.wrapWrap();
+        ublp.bottomMargin = Ui.dp(host, 4);
+        numB.addView(bigB, Ui.wrapWrap());
+        numB.addView(unitB, ublp);
+        cardB.addView(numB, nblp);
+
+        TextView week = Ui.text(host, "本周 " + Ui.formatNumber(weekTotal) + " 字", 11,
+                p.onSurfaceVariant, 500);
+        LinearLayout.LayoutParams wlp = Ui.wrapWrap();
+        wlp.topMargin = Ui.dp(host, 13);
+        cardB.addView(week, wlp);
+
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams blpCard = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        blpCard.setMarginStart(Ui.dp(host, 12));
+        row.addView(cardA, alp);
+        row.addView(cardB, blpCard);
+        return row;
+    }
+
+    private View buildReminderCard() {
+        LinearLayout card = Widgets.tonalCard(host, p, p.primaryContainer, 22, 16);
+        LinearLayout row = Ui.row(host);
+        row.setGravity(Gravity.TOP);
+        FrameLayout iconBox = new FrameLayout(host);
+        iconBox.setBackground(Ui.rounded(Theme.alpha(p.onPrimaryContainer, 0.12f), Ui.dp(host, 12)));
+        ImageView icon = Widgets.icon(host, R.drawable.ic_edit, p.onPrimaryContainer, 18);
+        iconBox.addView(icon, new FrameLayout.LayoutParams(
+                Ui.dp(host, 18), Ui.dp(host, 18), Gravity.CENTER));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(host, 36), Ui.dp(host, 36));
+        ilp.setMarginEnd(Ui.dp(host, 12));
+        row.addView(iconBox, ilp);
+
+        LinearLayout texts = Ui.column(host);
+        texts.addView(Ui.text(host, "先完成，再完美", 14, p.onPrimaryContainer, 700));
+        TextView sub = Ui.text(host, "把今天的第一个句子写下来，剩下的交给时间。",
+                12, Theme.alpha(p.onPrimaryContainer, 0.78f), 500);
+        sub.setLineSpacing(0, 1.2f);
+        LinearLayout.LayoutParams slp = Ui.wrapWrap();
+        slp.topMargin = Ui.dp(host, 3);
+        texts.addView(sub, slp);
+        row.addView(texts, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(row, Ui.matchWrap());
+        return card;
+    }
+
+    private View buildShelfSection() {
+        LinearLayout section = Ui.column(host);
+
+        LinearLayout header = Ui.row(host);
+        header.addView(Ui.serif(host, "我的书架", 20, p.onSurface, 700));
+        TextView countChip = Widgets.chip(host, store.getBooks().size() + " 部",
+                p.surfaceHigh, p.onSurfaceVariant);
+        LinearLayout.LayoutParams cclp = Ui.wrapWrap();
+        cclp.setMarginStart(Ui.dp(host, 10));
+        header.addView(countChip, cclp);
+        header.addView(Ui.spacer(host));
+        section.addView(header, Ui.matchWrap());
+
+        // Search field.
+        LinearLayout searchBox = Ui.row(host);
+        searchBox.setBackground(Ui.rounded(p.surfaceContainer, Ui.dp(host, 999)));
+        searchBox.setPadding(Ui.dp(host, 14), 0, Ui.dp(host, 6), 0);
+        searchBox.setMinimumHeight(Ui.dp(host, 46));
+        ImageView searchIcon = Widgets.icon(host, R.drawable.ic_search, p.onSurfaceVariant, 19);
+        searchBox.addView(searchIcon);
+        searchField = new EditText(host);
+        searchField.setHint("搜索作品、类型或章节");
+        searchField.setHintTextColor(p.onSurfaceVariant);
+        searchField.setTextColor(p.onSurface);
+        searchField.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+        searchField.setBackground(null);
+        searchField.setSingleLine(true);
+        searchField.setIncludeFontPadding(false);
+        searchField.setPadding(Ui.dp(host, 9), 0, Ui.dp(host, 9), 0);
+        searchField.setHighlightColor(Theme.alpha(p.primary, 0.22f));
+        LinearLayout.LayoutParams sflp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        searchBox.addView(searchField, sflp);
+
+        clearSearch = Widgets.iconButton(host, R.drawable.ic_close, p.onSurfaceVariant, p.ripple);
+        clearSearch.setVisibility(View.GONE);
+        LinearLayout.LayoutParams cslp = new LinearLayout.LayoutParams(Ui.dp(host, 34), Ui.dp(host, 34));
+        clearSearch.setPadding(Ui.dp(host, 8), Ui.dp(host, 8), Ui.dp(host, 8), Ui.dp(host, 8));
+        searchBox.addView(clearSearch, cslp);
+        LinearLayout.LayoutParams sblp = Ui.matchWrap();
+        sblp.topMargin = Ui.dp(host, 12);
+        section.addView(searchBox, sblp);
+
+        searchField.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                query = s == null ? "" : s.toString().trim();
+                clearSearch.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
+                renderBooks();
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        clearSearch.setOnClickListener(v -> {
+            searchField.setText("");
+            query = "";
+            clearSearch.setVisibility(View.GONE);
+            renderBooks();
+        });
+
+        shelfContainer = Ui.column(host);
+        LinearLayout.LayoutParams shlp = Ui.matchWrap();
+        shlp.topMargin = Ui.dp(host, 12);
+        section.addView(shelfContainer, shlp);
+
+        renderBooks();
+        return section;
+    }
+
+    private void renderBooks() {
+        if (shelfContainer == null) return;
+        shelfContainer.removeAllViews();
+        List<Book> all = store.getBooksSorted();
+        List<Book> filtered = new ArrayList<>();
+        String q = query.toLowerCase(Locale.ROOT);
+        for (Book b : all) {
+            if (q.isEmpty() || matches(b, q)) filtered.add(b);
+        }
+
+        if (all.isEmpty()) {
+            shelfContainer.addView(Widgets.emptyState(host, p, R.drawable.ic_menu_book,
+                    "书架还是空的", "写下第一个故事，让灵感有处安放。", "新建作品",
+                    this::showNewBookSheet));
+            return;
+        }
+        if (filtered.isEmpty()) {
+            shelfContainer.addView(Widgets.emptyState(host, p, R.drawable.ic_search,
+                    "没有找到相关作品", "换个关键词试试，或清空搜索。", "清空搜索",
+                    () -> {
+                        if (searchField != null) searchField.setText("");
+                    }));
+            return;
+        }
+
+        if (grid) {
+            for (int i = 0; i < filtered.size(); i += 2) {
+                LinearLayout row = Ui.row(host);
+                row.setGravity(Gravity.TOP);
+                Book left = filtered.get(i);
+                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                row.addView(buildBookCard(left, true), llp);
+                if (i + 1 < filtered.size()) {
+                    Book right = filtered.get(i + 1);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    rlp.setMarginStart(Ui.dp(host, 12));
+                    row.addView(buildBookCard(right, true), rlp);
+                } else {
+                    View filler = new View(host);
+                    LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                            0, 1, 1f);
+                    flp.setMarginStart(Ui.dp(host, 12));
+                    row.addView(filler, flp);
+                }
+                LinearLayout.LayoutParams rowLp = Ui.matchWrap();
+                if (i > 0) rowLp.topMargin = Ui.dp(host, 12);
+                shelfContainer.addView(row, rowLp);
+            }
+        } else {
+            for (int i = 0; i < filtered.size(); i++) {
+                LinearLayout.LayoutParams lp = Ui.matchWrap();
+                if (i > 0) lp.topMargin = Ui.dp(host, 12);
+                shelfContainer.addView(buildBookCard(filtered.get(i), false), lp);
+            }
+        }
+    }
+
+    private boolean matches(Book b, String q) {
+        if (contains(b.title, q) || contains(b.genre, q) || contains(b.description, q)) return true;
+        for (Chapter c : b.chapters) {
+            if (contains(c.title, q)) return true;
+        }
+        return false;
+    }
+
+    private static boolean contains(String value, String q) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(q);
+    }
+
+    private View buildBookCard(Book book, boolean gridMode) {
+        LinearLayout card = Ui.row(host);
+        card.setGravity(Gravity.TOP);
+        card.setPadding(Ui.dp(host, 14), Ui.dp(host, 14), Ui.dp(host, 14), Ui.dp(host, 14));
+        GradientDrawable content = Ui.roundedStroke(p.surfaceLow,
+                Theme.alpha(p.outlineVariant, 0.6f), Ui.dp(host, 1), Ui.dp(host, 20));
+        card.setBackground(Ui.ripple(content, p.ripple));
+        card.setClipToOutline(true);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setOnClickListener(v -> host.openBook(book.id));
+        if (gridMode) {
+            card.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 130)));
+        }
+
+        CoverView cover = new CoverView(host);
+        cover.setCornerRadiusDp(9);
+        cover.setBook(book.displayTitle(), book.genre, book.coverStyle);
+        LinearLayout.LayoutParams cvlp = new LinearLayout.LayoutParams(Ui.dp(host, 58), Ui.dp(host, 82));
+        cvlp.setMarginEnd(Ui.dp(host, 13));
+        card.addView(cover, cvlp);
+
+        LinearLayout info = Ui.column(host);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        card.addView(info, ilp);
+
+        TextView title = Ui.serif(host, book.displayTitle(), 16, p.onSurface, 700);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.addView(title, Ui.matchWrap());
+
+        LinearLayout meta = Ui.row(host);
+        LinearLayout.LayoutParams mlp = Ui.wrapWrap();
+        mlp.topMargin = Ui.dp(host, 4);
+        meta.addView(Widgets.chip(host, book.genre == null || book.genre.isEmpty() ? "其他" : book.genre,
+                p.primaryContainer, p.onPrimaryContainer));
+        TextView words = Ui.text(host, Ui.formatNumber(book.wordCount()) + " 字", 11,
+                p.onSurfaceVariant, 600);
+        LinearLayout.LayoutParams wlp = Ui.wrapWrap();
+        wlp.setMarginStart(Ui.dp(host, 8));
+        meta.addView(words, wlp);
+        info.addView(meta, mlp);
+
+        String desc = book.description == null || book.description.trim().isEmpty()
+                ? "还没有简介，点开写下一句吧。" : book.description.trim();
+        TextView descView = Ui.text(host, desc, 12, p.onSurfaceVariant, 500);
+        descView.setMaxLines(gridMode ? 1 : 2);
+        descView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        descView.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams dlp = Ui.matchWrap();
+        dlp.topMargin = Ui.dp(host, 5);
+        info.addView(descView, dlp);
+
+        LinearLayout bottom = Ui.row(host);
+        LinearLayout.LayoutParams blp = Ui.matchWrap();
+        blp.topMargin = Ui.dp(host, gridMode ? 2 : 5);
+        TextView updated = Ui.text(host, book.chapters.size() + " 章 · "
+                + Ui.formatRelativeTime(book.updatedAt), 11, p.outline, 500);
+        bottom.addView(updated, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView more = Widgets.iconButton(host, R.drawable.ic_more, p.onSurfaceVariant, p.ripple);
+        more.setPadding(Ui.dp(host, 6), Ui.dp(host, 6), Ui.dp(host, 6), Ui.dp(host, 6));
+        more.setOnClickListener(v -> showBookActions(book));
+        bottom.addView(more, new LinearLayout.LayoutParams(Ui.dp(host, 28), Ui.dp(host, 28)));
+        info.addView(bottom, blp);
+
+        return card;
+    }
+
+    private void showBookActions(Book book) {
+        host.showActions(book.displayTitle(),
+                new String[]{"重命名作品", "删除作品"},
+                new int[]{R.drawable.ic_edit, R.drawable.ic_delete}, 1, index -> {
+                    if (index == 0) {
+                        host.showInput("重命名作品", "作品名称", book.title, "保存", value -> {
+                            store.updateBook(book, value, book.genre, book.description);
+                            host.refreshCurrent();
+                        });
+                    } else if (index == 1) {
+                        host.showConfirm("删除《" + book.displayTitle() + "》？",
+                                "作品和所有章节将从本机永久删除，无法恢复。", "删除", true, () -> {
+                                    store.deleteBook(book.id);
+                                    host.refreshCurrent();
+                                    host.snack("作品已删除");
+                                });
+                    }
+                });
+    }
+
+    private void showNewBookSheet() {
+        LinearLayout content = Ui.column(host);
+        content.setPadding(Ui.dp(host, 22), Ui.dp(host, 4), Ui.dp(host, 22), Ui.dp(host, 20));
+
+        TextView title = Ui.serif(host, "开始一部新作品", 22, p.onSurface, 700);
+        content.addView(title, Ui.matchWrap());
+        TextView sub = Ui.text(host, "先写下名字，故事可以慢慢长出来。", 13, p.onSurfaceVariant, 500);
+        LinearLayout.LayoutParams slp = Ui.matchWrap();
+        slp.topMargin = Ui.dp(host, 4);
+        content.addView(sub, slp);
+
+        TextView nameLabel = Widgets.sectionLabel(host, p, "作品名称");
+        LinearLayout.LayoutParams nllp = Ui.matchWrap();
+        nllp.topMargin = Ui.dp(host, 18);
+        content.addView(nameLabel, nllp);
+        EditText nameField = Widgets.textField(host, p, "例如：雾港来信", false);
+        LinearLayout.LayoutParams nflp = Ui.matchWrap();
+        nflp.topMargin = Ui.dp(host, 8);
+        content.addView(nameField, nflp);
+
+        TextView genreLabel = Widgets.sectionLabel(host, p, "作品类型");
+        LinearLayout.LayoutParams gllp = Ui.matchWrap();
+        gllp.topMargin = Ui.dp(host, 16);
+        content.addView(genreLabel, gllp);
+
+        final int[] selectedGenre = {0};
+        final TextView[] genreViews = new TextView[GENRES.length];
+        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
+            LinearLayout row = Ui.row(host);
+            LinearLayout.LayoutParams rlp = Ui.matchWrap();
+            rlp.topMargin = Ui.dp(host, rowIndex == 0 ? 8 : 8);
+            for (int col = 0; col < 3; col++) {
+                final int idx = rowIndex * 3 + col;
+                TextView tv = Ui.text(host, GENRES[idx], 13, p.onSurfaceVariant, 600);
+                tv.setGravity(Gravity.CENTER);
+                tv.setPadding(Ui.dp(host, 8), Ui.dp(host, 10), Ui.dp(host, 8), Ui.dp(host, 10));
+                tv.setClickable(true);
+                tv.setFocusable(true);
+                tv.setOnClickListener(v -> {
+                    selectedGenre[0] = idx;
+                    for (int k = 0; k < genreViews.length; k++) {
+                        styleGenre(genreViews[k], k == selectedGenre[0]);
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (col > 0) lp.setMarginStart(Ui.dp(host, 8));
+                row.addView(tv, lp);
+                genreViews[idx] = tv;
+            }
+            content.addView(row, rlp);
+        }
+        for (int i = 0; i < genreViews.length; i++) {
+            styleGenre(genreViews[i], i == 0);
+        }
+
+        TextView descLabel = Widgets.sectionLabel(host, p, "一句话简介");
+        LinearLayout.LayoutParams dllp = Ui.matchWrap();
+        dllp.topMargin = Ui.dp(host, 16);
+        content.addView(descLabel, dllp);
+        EditText descField = Widgets.textField(host, p, "这个故事讲了一个怎样的开始？（可选）", true);
+        descField.setMinLines(2);
+        descField.setMaxLines(4);
+        LinearLayout.LayoutParams dflp = Ui.matchWrap();
+        dflp.topMargin = Ui.dp(host, 8);
+        content.addView(descField, dflp);
+
+        LinearLayout buttons = Ui.row(host);
+        buttons.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        LinearLayout.LayoutParams blp = Ui.matchWrap();
+        blp.topMargin = Ui.dp(host, 20);
+        LinearLayout cancel = Widgets.buttonText(host, p, "取消");
+        LinearLayout create = Widgets.buttonFilled(host, p, "创建作品", R.drawable.ic_add);
+        LinearLayout.LayoutParams clp = Ui.wrapWrap();
+        clp.setMarginEnd(Ui.dp(host, 8));
+        buttons.addView(cancel, clp);
+        buttons.addView(create, Ui.wrapWrap());
+        content.addView(buttons, blp);
+
+        final android.app.Dialog dialog = host.showSheet(content);
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        create.setOnClickListener(v -> {
+            String name = nameField.getText().toString().trim();
+            if (name.isEmpty()) {
+                nameField.setError("请输入作品名称");
+                nameField.requestFocus();
+                return;
+            }
+            String genre = GENRES[selectedGenre[0]];
+            String desc = descField.getText().toString().trim();
+            Book book = store.createBook(name, genre, desc);
+            Chapter first = store.createChapter(book);
+            dialog.dismiss();
+            host.openEditor(book.id, first.id);
+            host.snack("新作品已创建，开始写第一章吧");
+        });
+    }
+
+    private void styleGenre(TextView tv, boolean selected) {
+        if (selected) {
+            tv.setBackground(Ui.selectable(p.primaryContainer, Ui.dp(host, 12),
+                    Theme.alpha(p.onPrimaryContainer, 0.14f)));
+            tv.setTextColor(p.onPrimaryContainer);
+            tv.setTypeface(Ui.typeface("sans-serif", 700));
+        } else {
+            tv.setBackground(Ui.selectable(p.surfaceHigh, Ui.dp(host, 12), p.ripple));
+            tv.setTextColor(p.onSurfaceVariant);
+            tv.setTypeface(Ui.typeface("sans-serif", 600));
+        }
+    }
+}

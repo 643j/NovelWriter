@@ -1,0 +1,259 @@
+package com.mojian.writer.ui;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.text.TextUtils;
+import android.util.DisplayMetrics;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.text.SimpleDateFormat;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.util.Date;
+import java.util.Locale;
+
+/** Small drawing / typography helpers shared by the hand-built Material UI. */
+public final class Ui {
+    private Ui() {}
+
+    public static int dp(Context c, float value) {
+        return Math.round(value * c.getResources().getDisplayMetrics().density);
+    }
+
+    public static int sp(Context c, float value) {
+        return Math.round(value * c.getResources().getDisplayMetrics().scaledDensity);
+    }
+
+    public static int screenWidthPx(Context c) {
+        DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        return dm.widthPixels;
+    }
+
+    public static int screenHeightPx(Context c) {
+        DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        return dm.heightPixels;
+    }
+
+    public static int screenWidthDp(Context c) {
+        DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        return Math.round(dm.widthPixels / dm.density);
+    }
+
+    public static int screenHeightDp(Context c) {
+        DisplayMetrics dm = c.getResources().getDisplayMetrics();
+        return Math.round(dm.heightPixels / dm.density);
+    }
+
+    public static boolean useRail(Context c) {
+        return screenWidthDp(c) >= 600;
+    }
+
+    public static boolean twoPane(Context c) {
+        return screenWidthDp(c) >= 840;
+    }
+
+    public static boolean twoColumnBooks(Context c) {
+        return screenWidthDp(c) >= 1080;
+    }
+
+    public static GradientDrawable rounded(int color, float radiusPx) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.RECTANGLE);
+        gd.setColor(color);
+        gd.setCornerRadius(radiusPx);
+        return gd;
+    }
+
+    public static GradientDrawable roundedStroke(int fill, int stroke, float strokeWidthPx, float radiusPx) {
+        GradientDrawable gd = rounded(fill, radiusPx);
+        gd.setStroke(Math.max(1, Math.round(strokeWidthPx)), stroke);
+        return gd;
+    }
+
+    public static GradientDrawable roundedTop(int color, float radiusPx) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.RECTANGLE);
+        gd.setColor(color);
+        gd.setCornerRadii(new float[]{radiusPx, radiusPx, radiusPx, radiusPx, 0, 0, 0, 0});
+        return gd;
+    }
+
+    public static GradientDrawable gradient(int start, int end, float radiusPx) {
+        GradientDrawable gd = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{start, end});
+        gd.setShape(GradientDrawable.RECTANGLE);
+        gd.setCornerRadius(radiusPx);
+        return gd;
+    }
+
+    public static Drawable ripple(Drawable content, int rippleColor) {
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, null);
+    }
+
+    public static Drawable selectable(int color, float radiusPx, int rippleColor) {
+        return ripple(rounded(color, radiusPx), rippleColor);
+    }
+
+    public static Drawable circleRipple(int rippleColor) {
+        GradientDrawable mask = new GradientDrawable();
+        mask.setShape(GradientDrawable.OVAL);
+        mask.setColor(Color.WHITE);
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), null, mask);
+    }
+
+    public static ColorStateList stateList(int checkedColor, int normalColor) {
+        return new ColorStateList(
+                new int[][]{new int[]{android.R.attr.state_checked}, new int[]{}},
+                new int[]{checkedColor, normalColor});
+    }
+
+    public static Typeface typeface(String family, int weight) {
+        Typeface base = Typeface.create(family, Typeface.NORMAL);
+        int w = Math.max(1, Math.min(1000, weight));
+        return Typeface.create(base, w, false);
+    }
+
+    public static void setFont(TextView tv, String family, int weight) {
+        tv.setTypeface(typeface(family, weight));
+    }
+
+    public static TextView text(Context c, CharSequence value, float sizeSp, int color, int weight) {
+        TextView tv = new TextView(c);
+        tv.setText(value);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        tv.setTextColor(color);
+        tv.setIncludeFontPadding(false);
+        setFont(tv, "sans-serif", weight);
+        return tv;
+    }
+
+    public static TextView serif(Context c, CharSequence value, float sizeSp, int color, int weight) {
+        TextView tv = text(c, value, sizeSp, color, weight);
+        tv.setTypeface(typeface("serif", weight));
+        return tv;
+    }
+
+    public static TextView setFont(TextView tv, String family, int weight, float sizeSp, int color) {
+        tv.setTypeface(typeface(family, weight));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        tv.setTextColor(color);
+        return tv;
+    }
+
+    public static LinearLayout column(Context c) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    public static LinearLayout row(Context c) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        return l;
+    }
+
+    public static LinearLayout.LayoutParams lp(int width, int height) {
+        return new LinearLayout.LayoutParams(width, height);
+    }
+
+    public static LinearLayout.LayoutParams lp(int width, int height, float weight) {
+        return new LinearLayout.LayoutParams(width, height, weight);
+    }
+
+    public static LinearLayout.LayoutParams matchWrap() {
+        return new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    public static LinearLayout.LayoutParams wrapWrap() {
+        return new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    public static void margins(View v, int left, int top, int right, int bottom) {
+        ViewGroup.LayoutParams raw = v.getLayoutParams();
+        if (!(raw instanceof ViewGroup.MarginLayoutParams)) return;
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) raw;
+        lp.setMargins(left, top, right, bottom);
+        v.setLayoutParams(lp);
+    }
+
+    public static void marginEnd(View v, int marginPx) {
+        ViewGroup.LayoutParams raw = v.getLayoutParams();
+        if (raw instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) raw;
+            lp.setMarginEnd(marginPx);
+            v.setLayoutParams(lp);
+        }
+    }
+
+    public static View spacer(Context c) {
+        View v = new View(c);
+        v.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        return v;
+    }
+
+    public static View divider(Context c, int color) {
+        View v = new View(c);
+        v.setBackgroundColor(color);
+        v.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(c, 1))));
+        return v;
+    }
+
+    public static String formatNumber(int number) {
+        return String.format(Locale.CHINA, "%,d", number);
+    }
+
+    public static String formatRelativeTime(long millis) {
+        long now = System.currentTimeMillis();
+        long diff = Math.max(0, now - millis);
+        long minute = 60_000L;
+        long hour = 60 * minute;
+        long day = 24 * hour;
+        if (diff < minute) return "刚刚";
+        if (diff < hour) return (diff / minute) + " 分钟前";
+        if (diff < day) return (diff / hour) + " 小时前";
+        if (diff < 2 * day) return "昨天";
+        if (diff < 7 * day) return (diff / day) + " 天前";
+        return new SimpleDateFormat("M月d日", Locale.CHINA).format(new Date(millis));
+    }
+
+    public static String formatClock(long millis) {
+        return new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(millis));
+    }
+
+    public static String weekdayShort(LocalDate date) {
+        DayOfWeek d = date.getDayOfWeek();
+        switch (d) {
+            case MONDAY: return "周一";
+            case TUESDAY: return "周二";
+            case WEDNESDAY: return "周三";
+            case THURSDAY: return "周四";
+            case FRIDAY: return "周五";
+            case SATURDAY: return "周六";
+            default: return "周日";
+        }
+    }
+
+    public static String ellipsize(String text, int max) {
+        if (text == null) return "";
+        if (text.length() <= max) return text;
+        return text.substring(0, Math.max(0, max - 1)) + "…";
+    }
+
+    public static boolean isEmpty(String s) {
+        return TextUtils.isEmpty(s) || s.trim().isEmpty();
+    }
+}

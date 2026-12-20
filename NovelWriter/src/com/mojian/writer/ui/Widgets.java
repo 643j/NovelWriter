@@ -1,0 +1,499 @@
+package com.mojian.writer.ui;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import com.mojian.writer.R;
+
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+
+/** Reusable Material Design 3 style widgets built on framework views. */
+public final class Widgets {
+    private Widgets() {}
+
+    // ------------------------------------------------------------- Surfaces
+
+    public static LinearLayout card(Context c, Theme.Palette p) {
+        LinearLayout card = Ui.column(c);
+        card.setBackground(Ui.roundedStroke(p.surfaceLow,
+                Theme.alpha(p.outlineVariant, 0.55f), Ui.dp(c, 1), Ui.dp(c, 24)));
+        card.setPadding(Ui.dp(c, 20), Ui.dp(c, 18), Ui.dp(c, 20), Ui.dp(c, 18));
+        card.setClipToOutline(true);
+        return card;
+    }
+
+    public static LinearLayout tonalCard(Context c, Theme.Palette p, int fill, int radiusDp, int padDp) {
+        LinearLayout card = Ui.column(c);
+        card.setBackground(Ui.rounded(fill, Ui.dp(c, radiusDp)));
+        card.setPadding(Ui.dp(c, padDp), Ui.dp(c, padDp), Ui.dp(c, padDp), Ui.dp(c, padDp));
+        card.setClipToOutline(true);
+        return card;
+    }
+
+    public static TextView sectionLabel(Context c, Theme.Palette p, String text) {
+        TextView tv = Ui.text(c, text, 12, p.primary, 700);
+        tv.setLetterSpacing(0.04f);
+        return tv;
+    }
+
+    public static TextView chip(Context c, String text, int bg, int fg) {
+        TextView tv = Ui.text(c, text, 11, fg, 600);
+        tv.setPadding(Ui.dp(c, 10), Ui.dp(c, 4), Ui.dp(c, 10), Ui.dp(c, 4));
+        tv.setBackground(Ui.rounded(bg, Ui.dp(c, 999)));
+        tv.setSingleLine(true);
+        return tv;
+    }
+
+    // --------------------------------------------------------------- Icons
+
+    public static ImageView icon(Context c, int res, int tint, int sizeDp) {
+        ImageView iv = new ImageView(c);
+        iv.setImageResource(res);
+        iv.setColorFilter(tint);
+        iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, sizeDp), Ui.dp(c, sizeDp)));
+        return iv;
+    }
+
+    public static ImageView iconButton(Context c, int res, int tint, int rippleColor) {
+        ImageView iv = new ImageView(c);
+        iv.setImageResource(res);
+        iv.setColorFilter(tint);
+        iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        iv.setPadding(Ui.dp(c, 11), Ui.dp(c, 11), Ui.dp(c, 11), Ui.dp(c, 11));
+        iv.setBackground(Ui.circleRipple(rippleColor));
+        iv.setClickable(true);
+        iv.setFocusable(true);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)));
+        return iv;
+    }
+
+    public static ImageView iconButton(Context c, int res, int tint, int rippleColor, String description) {
+        ImageView iv = iconButton(c, res, tint, rippleColor);
+        iv.setContentDescription(description);
+        return iv;
+    }
+
+    public static FrameLayout logoBadge(Context c, Theme.Palette p, int sizeDp) {
+        FrameLayout badge = new FrameLayout(c);
+        int size = Ui.dp(c, sizeDp);
+        badge.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        int start = p.primary;
+        int end = Theme.blend(p.primary, Color.BLACK, 0.22f);
+        badge.setBackground(Ui.gradient(start, end, Ui.dp(c, sizeDp * 0.32f)));
+        badge.setClipToOutline(true);
+        ImageView icon = new ImageView(c);
+        icon.setImageResource(R.drawable.ic_menu_book);
+        icon.setColorFilter(p.onPrimary);
+        icon.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        int iconSize = Math.round(size * 0.58f);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER);
+        badge.addView(icon, lp);
+        return badge;
+    }
+
+    // ------------------------------------------------------------- Buttons
+
+    private static LinearLayout pill(Context c, String label, int iconRes, Drawable background,
+                                     int fg, int heightDp, int padH) {
+        LinearLayout b = Ui.row(c);
+        b.setGravity(Gravity.CENTER);
+        b.setMinimumHeight(Ui.dp(c, heightDp));
+        b.setPadding(Ui.dp(c, padH), 0, Ui.dp(c, padH), 0);
+        b.setBackground(background);
+        b.setClickable(true);
+        b.setFocusable(true);
+        if (iconRes != 0) {
+            ImageView icon = icon(c, iconRes, fg, 18);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(c, 18), Ui.dp(c, 18));
+            ilp.setMarginEnd(Ui.dp(c, 8));
+            b.addView(icon, ilp);
+        }
+        if (label != null && !label.isEmpty()) {
+            TextView tv = Ui.text(c, label, 14, fg, 700);
+            tv.setSingleLine(true);
+            b.addView(tv);
+        }
+        return b;
+    }
+
+    public static LinearLayout buttonFilled(Context c, Theme.Palette p, String label, int iconRes) {
+        return pill(c, label, iconRes,
+                Ui.selectable(p.primary, Ui.dp(c, 999), Theme.alpha(p.onPrimary, 0.22f)),
+                p.onPrimary, 46, 22);
+    }
+
+    public static LinearLayout buttonTonal(Context c, Theme.Palette p, String label, int iconRes) {
+        return pill(c, label, iconRes,
+                Ui.selectable(p.primaryContainer, Ui.dp(c, 999),
+                        Theme.alpha(p.onPrimaryContainer, 0.16f)),
+                p.onPrimaryContainer, 46, 20);
+    }
+
+    public static LinearLayout buttonOutlined(Context c, Theme.Palette p, String label, int iconRes) {
+        GradientDrawable content = Ui.roundedStroke(Color.TRANSPARENT, p.outline,
+                Ui.dp(c, 1), Ui.dp(c, 999));
+        return pill(c, label, iconRes, Ui.ripple(content, p.ripple), p.primary, 46, 20);
+    }
+
+    public static LinearLayout buttonText(Context c, Theme.Palette p, String label) {
+        return pill(c, label, 0, Ui.selectable(Color.TRANSPARENT, Ui.dp(c, 999), p.ripple),
+                p.primary, 44, 16);
+    }
+
+    public static LinearLayout buttonError(Context c, Theme.Palette p, String label) {
+        int fg = Theme.isDarkColor(p.error) ? Color.WHITE : Color.parseColor("#690005");
+        return pill(c, label, 0, Ui.selectable(p.error, Ui.dp(c, 999), Theme.alpha(fg, 0.22f)),
+                fg, 46, 22);
+    }
+
+    public static LinearLayout extendedFab(Context c, Theme.Palette p, String label, int iconRes) {
+        LinearLayout fab = pill(c, label, iconRes,
+                Ui.selectable(p.primary, Ui.dp(c, 18), Theme.alpha(p.onPrimary, 0.22f)),
+                p.onPrimary, 56, 20);
+        fab.setElevation(Ui.dp(c, 6));
+        return fab;
+    }
+
+    // --------------------------------------------------------------- Inputs
+
+    private static Drawable fieldBackground(Context c, Theme.Palette p) {
+        StateListDrawable states = new StateListDrawable();
+        GradientDrawable focused = Ui.roundedStroke(p.surfaceLow, p.primary,
+                Ui.dp(c, 2), Ui.dp(c, 14));
+        GradientDrawable normal = Ui.roundedStroke(p.surfaceLow, p.outline,
+                Ui.dp(c, 1), Ui.dp(c, 14));
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{}, normal);
+        return states;
+    }
+
+    public static EditText textField(Context c, Theme.Palette p, String hint, boolean multiline) {
+        EditText field = new EditText(c);
+        field.setHint(hint);
+        field.setHintTextColor(p.onSurfaceVariant);
+        field.setTextColor(p.onSurface);
+        field.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        field.setBackground(fieldBackground(c, p));
+        field.setPadding(Ui.dp(c, 14), Ui.dp(c, 13), Ui.dp(c, 14), Ui.dp(c, 13));
+        field.setIncludeFontPadding(false);
+        field.setSelectAllOnFocus(false);
+        field.setHighlightColor(Theme.alpha(p.primary, 0.25f));
+        if (multiline) {
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            field.setGravity(Gravity.TOP | Gravity.START);
+            field.setMinLines(3);
+            field.setMaxLines(5);
+            field.setHorizontallyScrolling(false);
+            field.setVerticalScrollBarEnabled(false);
+        } else {
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            field.setSingleLine(true);
+            field.setMinHeight(Ui.dp(c, 48));
+        }
+        return field;
+    }
+
+    public static MaterialSwitch materialSwitch(Context c, Theme.Palette p) {
+        MaterialSwitch sw = new MaterialSwitch(c);
+        sw.setColors(p.surfaceHighest, p.primary, p.outline, p.onPrimary, p.outline);
+        sw.setBackground(Ui.selectable(Color.TRANSPARENT, Ui.dp(c, 16), p.ripple));
+        return sw;
+    }
+
+    // ------------------------------------------------------------- Empty UI
+
+    public static LinearLayout emptyState(Context c, Theme.Palette p, int iconRes,
+                                          String title, String message,
+                                          String actionLabel, Runnable action) {
+        LinearLayout box = Ui.column(c);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(Ui.dp(c, 24), Ui.dp(c, 34), Ui.dp(c, 24), Ui.dp(c, 34));
+
+        FrameLayout circle = new FrameLayout(c);
+        circle.setBackground(Ui.rounded(p.surfaceHigh, Ui.dp(c, 999)));
+        ImageView icon = icon(c, iconRes, p.onSurfaceVariant, 28);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(Ui.dp(c, 28), Ui.dp(c, 28), Gravity.CENTER);
+        circle.addView(icon, ilp);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(Ui.dp(c, 64), Ui.dp(c, 64));
+        box.addView(circle, clp);
+
+        TextView t = Ui.text(c, title, 17, p.onSurface, 700);
+        t.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams tlp = Ui.wrapWrap();
+        tlp.topMargin = Ui.dp(c, 14);
+        box.addView(t, tlp);
+
+        TextView m = Ui.text(c, message, 13, p.onSurfaceVariant, 500);
+        m.setGravity(Gravity.CENTER);
+        m.setLineSpacing(0, 1.25f);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.topMargin = Ui.dp(c, 6);
+        box.addView(m, mlp);
+
+        if (actionLabel != null && action != null) {
+            LinearLayout button = buttonTonal(c, p, actionLabel, R.drawable.ic_add);
+            button.setOnClickListener(v -> action.run());
+            LinearLayout.LayoutParams blp = Ui.wrapWrap();
+            blp.topMargin = Ui.dp(c, 18);
+            box.addView(button, blp);
+        }
+        return box;
+    }
+
+    // -------------------------------------------------------------- Dialogs
+
+    public static void showConfirm(Activity activity, Theme.Palette p, String title, String message,
+                                   String confirmLabel, boolean destructive, Runnable onConfirm) {
+        Dialog d = new Dialog(activity);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        FrameLayout outer = new FrameLayout(activity);
+        outer.setPadding(Ui.dp(activity, 24), Ui.dp(activity, 24),
+                Ui.dp(activity, 24), Ui.dp(activity, 24));
+
+        LinearLayout card = Ui.column(activity);
+        card.setBackground(Ui.rounded(p.surfaceHigh, Ui.dp(activity, 28)));
+        card.setPadding(Ui.dp(activity, 24), Ui.dp(activity, 24),
+                Ui.dp(activity, 24), Ui.dp(activity, 18));
+        card.setElevation(Ui.dp(activity, 8));
+        card.setClipToOutline(true);
+
+        TextView titleView = Ui.text(activity, title, 20, p.onSurface, 700);
+        card.addView(titleView, Ui.matchWrap());
+
+        if (message != null && !message.isEmpty()) {
+            TextView msg = Ui.text(activity, message, 14, p.onSurfaceVariant, 400);
+            msg.setLineSpacing(0, 1.28f);
+            LinearLayout.LayoutParams mlp = Ui.matchWrap();
+            mlp.topMargin = Ui.dp(activity, 10);
+            card.addView(msg, mlp);
+        }
+
+        LinearLayout buttons = Ui.row(activity);
+        buttons.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        LinearLayout.LayoutParams blp = Ui.matchWrap();
+        blp.topMargin = Ui.dp(activity, 20);
+        card.addView(buttons, blp);
+
+        LinearLayout cancel = buttonText(activity, p, "取消");
+        LinearLayout confirm = destructive
+                ? buttonError(activity, p, confirmLabel)
+                : buttonFilled(activity, p, confirmLabel, 0);
+        LinearLayout.LayoutParams clp = Ui.wrapWrap();
+        clp.setMarginEnd(Ui.dp(activity, 8));
+        buttons.addView(cancel, clp);
+        buttons.addView(confirm, Ui.wrapWrap());
+
+        cancel.setOnClickListener(v -> d.dismiss());
+        confirm.setOnClickListener(v -> {
+            d.dismiss();
+            if (onConfirm != null) onConfirm.run();
+        });
+
+        outer.addView(card, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        d.setContentView(outer);
+        configureCenteredDialog(activity, d, 420);
+        d.show();
+    }
+
+    public static void showInput(Activity activity, Theme.Palette p, String title, String hint,
+                                 String initial, String confirmLabel, Consumer<String> onResult) {
+        Dialog d = new Dialog(activity);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        FrameLayout outer = new FrameLayout(activity);
+        outer.setPadding(Ui.dp(activity, 24), Ui.dp(activity, 24),
+                Ui.dp(activity, 24), Ui.dp(activity, 24));
+
+        LinearLayout card = Ui.column(activity);
+        card.setBackground(Ui.rounded(p.surfaceHigh, Ui.dp(activity, 28)));
+        card.setPadding(Ui.dp(activity, 24), Ui.dp(activity, 24),
+                Ui.dp(activity, 24), Ui.dp(activity, 18));
+        card.setElevation(Ui.dp(activity, 8));
+        card.setClipToOutline(true);
+
+        TextView titleView = Ui.text(activity, title, 20, p.onSurface, 700);
+        card.addView(titleView, Ui.matchWrap());
+
+        EditText field = textField(activity, p, hint, false);
+        if (initial != null) {
+            field.setText(initial);
+            field.setSelection(field.getText().length());
+        }
+        LinearLayout.LayoutParams flp = Ui.matchWrap();
+        flp.topMargin = Ui.dp(activity, 16);
+        card.addView(field, flp);
+
+        LinearLayout buttons = Ui.row(activity);
+        buttons.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        LinearLayout.LayoutParams blp = Ui.matchWrap();
+        blp.topMargin = Ui.dp(activity, 18);
+        card.addView(buttons, blp);
+
+        LinearLayout cancel = buttonText(activity, p, "取消");
+        LinearLayout confirm = buttonFilled(activity, p, confirmLabel, 0);
+        LinearLayout.LayoutParams clp = Ui.wrapWrap();
+        clp.setMarginEnd(Ui.dp(activity, 8));
+        buttons.addView(cancel, clp);
+        buttons.addView(confirm, Ui.wrapWrap());
+
+        cancel.setOnClickListener(v -> d.dismiss());
+        confirm.setOnClickListener(v -> {
+            String value = field.getText().toString().trim();
+            if (value.isEmpty()) {
+                field.setError("内容不能为空");
+                field.requestFocus();
+                return;
+            }
+            d.dismiss();
+            if (onResult != null) onResult.accept(value);
+        });
+
+        outer.addView(card, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        d.setContentView(outer);
+        configureCenteredDialog(activity, d, 420);
+        d.show();
+    }
+
+    private static void configureCenteredDialog(Activity activity, Dialog d, int maxWidthDp) {
+        Window w = d.getWindow();
+        if (w == null) return;
+        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        int width = Math.min(Ui.screenWidthPx(activity) - Ui.dp(activity, 48), Ui.dp(activity, maxWidthDp));
+        WindowManager.LayoutParams lp = w.getAttributes();
+        lp.width = Math.max(Ui.dp(activity, 280), width);
+        lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+        lp.gravity = Gravity.CENTER;
+        lp.dimAmount = 0.45f;
+        w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        w.setAttributes(lp);
+    }
+
+    public static Dialog showSheet(Activity activity, Theme.Palette p, View content) {
+        Dialog d = new Dialog(activity);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        boolean wide = Ui.useRail(activity);
+
+        FrameLayout outer = new FrameLayout(activity);
+        int side = wide ? Ui.dp(activity, 24) : 0;
+        int bottom = wide ? Ui.dp(activity, 24) : 0;
+        outer.setPadding(side, 0, side, bottom);
+
+        LinearLayout panel = Ui.column(activity);
+        float radius = Ui.dp(activity, 28);
+        panel.setBackground(wide ? Ui.rounded(p.surfaceContainer, radius)
+                : Ui.roundedTop(p.surfaceContainer, radius));
+        panel.setElevation(Ui.dp(activity, 8));
+        panel.setClipToOutline(true);
+
+        View handle = new View(activity);
+        handle.setBackground(Ui.rounded(Theme.alpha(p.onSurfaceVariant, 0.38f), Ui.dp(activity, 2)));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(activity, 34), Ui.dp(activity, 4));
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        hlp.topMargin = Ui.dp(activity, 10);
+        hlp.bottomMargin = Ui.dp(activity, 4);
+        panel.addView(handle, hlp);
+        panel.addView(content, Ui.matchWrap());
+
+        int panelWidth = wide
+                ? Math.min(Ui.dp(activity, 520), Ui.screenWidthPx(activity) - side * 2)
+                : ViewGroup.LayoutParams.MATCH_PARENT;
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
+                panelWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.gravity = wide ? (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL) : Gravity.BOTTOM;
+        outer.addView(panel, plp);
+
+        d.setContentView(outer);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.gravity = Gravity.BOTTOM;
+            lp.dimAmount = 0.42f;
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            w.setAttributes(lp);
+        }
+        d.setCanceledOnTouchOutside(true);
+        d.show();
+        return d;
+    }
+
+    public static Dialog showActions(Activity activity, Theme.Palette p, String title,
+                                     String[] labels, int[] icons, int destructiveIndex,
+                                     IntConsumer onAction) {
+        LinearLayout content = Ui.column(activity);
+        content.setPadding(0, 0, 0, Ui.dp(activity, 12));
+
+        if (title != null && !title.isEmpty()) {
+            TextView header = Ui.text(activity, title, 16, p.onSurface, 700);
+            header.setPadding(Ui.dp(activity, 22), Ui.dp(activity, 10),
+                    Ui.dp(activity, 22), Ui.dp(activity, 10));
+            content.addView(header, Ui.matchWrap());
+        }
+
+        Dialog[] holder = new Dialog[1];
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            if (i == destructiveIndex && i > 0) {
+                View divider = new View(activity);
+                divider.setBackgroundColor(Theme.alpha(p.outlineVariant, 0.6f));
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(activity, 1)));
+                dlp.setMargins(Ui.dp(activity, 22), Ui.dp(activity, 6),
+                        Ui.dp(activity, 22), Ui.dp(activity, 6));
+                content.addView(divider, dlp);
+            }
+            LinearLayout row = Ui.row(activity);
+            row.setPadding(Ui.dp(activity, 22), Ui.dp(activity, 15),
+                    Ui.dp(activity, 22), Ui.dp(activity, 15));
+            row.setBackground(Ui.ripple(new ColorDrawable(Color.TRANSPARENT), p.ripple));
+            row.setClickable(true);
+            row.setFocusable(true);
+            boolean destructive = i == destructiveIndex;
+            int fg = destructive ? p.error : p.onSurface;
+            int iconTint = destructive ? p.error : p.onSurfaceVariant;
+            if (icons != null && i < icons.length && icons[i] != 0) {
+                ImageView icon = icon(activity, icons[i], iconTint, 22);
+                LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                        Ui.dp(activity, 22), Ui.dp(activity, 22));
+                ilp.setMarginEnd(Ui.dp(activity, 16));
+                row.addView(icon, ilp);
+            }
+            TextView label = Ui.text(activity, labels[i], 15, fg, 600);
+            row.addView(label, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.setOnClickListener(v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                if (onAction != null) onAction.accept(index);
+            });
+            content.addView(row, Ui.matchWrap());
+        }
+
+        holder[0] = showSheet(activity, p, content);
+        return holder[0];
+    }
+}
