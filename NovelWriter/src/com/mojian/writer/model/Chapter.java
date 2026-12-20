@@ -8,6 +8,12 @@ public class Chapter {
     public long createdAt;
     public long updatedAt;
 
+    // Cache the last count for the current immutable content string. Editing a
+    // large chapter calls wordCount() from several UI paths on every keystroke;
+    // caching keeps those lookups O(1) after the single initial scan.
+    private String cachedContent;
+    private int cachedWordCount = -1;
+
     public Chapter() {
     }
 
@@ -21,14 +27,28 @@ public class Chapter {
 
     /** Non-whitespace Unicode code points, which is the usual Chinese manuscript count. */
     public int wordCount() {
-        return countWords(content);
+        String current = content;
+        if (cachedWordCount >= 0 && current == cachedContent) return cachedWordCount;
+        cachedContent = current;
+        cachedWordCount = countWords(current);
+        return cachedWordCount;
     }
 
-    public static int countWords(String text) {
-        if (text == null || text.isEmpty()) return 0;
+    /**
+     * Replaces the body and warms the word-count cache in one pass. Used by the
+     * editor's TextWatcher so book-level totals do not rescan the chapter.
+     */
+    public void setContent(String text) {
+        content = text;
+        cachedContent = text;
+        cachedWordCount = countWords(text);
+    }
+
+    public static int countWords(CharSequence text) {
+        if (text == null || text.length() == 0) return 0;
         int count = 0;
         for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
+            int cp = Character.codePointAt(text, i);
             i += Character.charCount(cp);
             if (!Character.isWhitespace(cp)) count++;
         }
@@ -60,7 +80,13 @@ public class Chapter {
         }
         String s = sb.toString().trim();
         if (s.length() > maxChars) {
-            return s.substring(0, Math.max(0, maxChars - 1)) + "…";
+            int cut = Math.max(0, maxChars - 1);
+            if (cut > 0 && cut < s.length()
+                    && Character.isHighSurrogate(s.charAt(cut - 1))
+                    && Character.isLowSurrogate(s.charAt(cut))) {
+                cut--;
+            }
+            return s.substring(0, cut) + "…";
         }
         return s;
     }

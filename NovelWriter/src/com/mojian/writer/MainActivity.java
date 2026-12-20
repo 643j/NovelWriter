@@ -2,11 +2,14 @@ package com.mojian.writer;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -34,6 +37,11 @@ import com.mojian.writer.ui.Theme;
 import com.mojian.writer.ui.Ui;
 import com.mojian.writer.ui.Widgets;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 
@@ -51,6 +59,7 @@ public class MainActivity extends Activity {
     private static final String STATE_SCREEN = "screen";
     private static final String STATE_BOOK = "book";
     private static final String STATE_CHAPTER = "chapter";
+    private static final int REQ_IMPORT_BACKUP = 4401;
 
     /** Let the segmented-control pill start gliding before the theme dissolves. */
     private static final long THEME_PILL_LEAD_MS = 150L;
@@ -154,6 +163,66 @@ public class MainActivity extends Activity {
         outState.putInt(STATE_SCREEN, screen);
         outState.putString(STATE_BOOK, currentBookId);
         outState.putString(STATE_CHAPTER, currentChapterId);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_IMPORT_BACKUP || resultCode != RESULT_OK
+                || data == null || data.getData() == null) {
+            return;
+        }
+        Uri uri = data.getData();
+        final String raw;
+        try {
+            raw = readBackupText(uri);
+        } catch (Exception e) {
+            snack("读取备份失败：" + safeMessage(e));
+            return;
+        }
+        confirmBackupImport(raw);
+    }
+
+    private void confirmBackupImport(final String raw) {
+        final String summary;
+        try {
+            summary = store.inspectBackup(raw).summary();
+        } catch (Exception e) {
+            snack("备份文件无效：" + safeMessage(e));
+            return;
+        }
+        showConfirm("从备份恢复？",
+                "备份包含 " + summary + "。\n当前书架、章节与写作统计将被替换，此操作不可撤销。",
+                "恢复", true, () -> {
+                    try {
+                        String result = store.importBackup(raw);
+                        showTab(TAB_HOME);
+                        snack("已从备份恢复：" + result);
+                    } catch (Exception e) {
+                        snack("恢复失败：" + safeMessage(e));
+                    }
+                });
+    }
+
+    private String readBackupText(Uri uri) throws IOException {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("无法打开所选文件");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int n;
+            int total = 0;
+            while ((n = in.read(buffer)) != -1) {
+                total += n;
+                if (total > 20 * 1024 * 1024) throw new IOException("备份文件超过 20 MB");
+                out.write(buffer, 0, n);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static String safeMessage(Exception e) {
+        String msg = e.getMessage();
+        return msg == null || msg.trim().isEmpty() ? "未知错误" : msg;
     }
 
     @Override
@@ -313,7 +382,7 @@ public class MainActivity extends Activity {
 
         rail.addView(Ui.spacer(this));
 
-        TextView version = Ui.text(this, "v1.3", 10, p.outline, 600);
+        TextView version = Ui.text(this, versionLabel(), 10, p.outline, 600);
         rail.addView(version);
         return rail;
     }
@@ -409,6 +478,134 @@ public class MainActivity extends Activity {
 
     public Theme.Palette palette() {
         return p;
+    }
+
+    public String versionName() {
+        try {
+            String name = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (name != null && !name.isEmpty()) return name;
+        } catch (Exception ignored) {
+            // Fall through to the release label.
+        }
+        return "1.4.0";
+    }
+
+    private String versionLabel() {
+        return "v" + versionName();
+    }
+
+    /**
+     * Lets the user restore a backup from 下载/墨笺 (the app's own export
+     * folder) or pick a JSON file from anywhere through the system picker.
+     */
+    public void pickBackupFile() {
+        List<Store.BackupEntry> backups = store.listBackups();
+        if (!backups.isEmpty()) {
+            showBackupChooser(backups);
+        } else {
+            launchBackupDocumentPicker();
+        }
+    }
+
+    private void launchBackupDocumentPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES,
+                new String[]{"application/json", "text/plain", "application/octet-stream"});
+        try {
+            startActivityForResult(intent, REQ_IMPORT_BACKUP);
+        } catch (ActivityNotFoundException e) {
+            snack("系统文件选择器不可用");
+        }
+    }
+
+    private void showBackupChooser(final List<Store.BackupEntry> backups) {
+        LinearLayout content = Ui.column(this);
+        content.setPadding(Ui.dp(this, 22), Ui.dp(this, 4), Ui.dp(this, 22), Ui.dp(this, 20));
+        content.addView(Ui.serif(this, "从备份恢复", 22, p.onSurface, 700), Ui.matchWrap());
+        TextView sub = Ui.text(this, "选择「下载/墨笺」中的备份文件，或从其他位置选择。",
+                13, p.onSurfaceVariant, 500);
+        LinearLayout.LayoutParams slp = Ui.matchWrap();
+        slp.topMargin = Ui.dp(this, 4);
+        content.addView(sub, slp);
+
+        final Dialog[] holder = new Dialog[1];
+        int limit = Math.min(backups.size(), 6);
+        for (int i = 0; i < limit; i++) {
+            final Store.BackupEntry entry = backups.get(i);
+            LinearLayout row = Ui.row(this);
+            row.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10));
+            row.setBackground(Ui.selectable(Color.TRANSPARENT, Ui.dp(this, 16), p.ripple));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                readAndConfirmBackup(entry);
+            });
+
+            FrameLayout iconBox = new FrameLayout(this);
+            iconBox.setBackground(Ui.rounded(p.tertiaryContainer, Ui.dp(this, 999)));
+            iconBox.addView(Widgets.icon(this, R.drawable.ic_restore, p.onTertiaryContainer, 18),
+                    new FrameLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18), Gravity.CENTER));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    Ui.dp(this, 38), Ui.dp(this, 38));
+            ilp.setMarginEnd(Ui.dp(this, 12));
+            row.addView(iconBox, ilp);
+
+            LinearLayout texts = Ui.column(this);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            TextView name = Ui.text(this, entry.name, 14, p.onSurface, 600);
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+            TextView meta = Ui.text(this, Ui.formatRelativeTime(entry.modifiedAt) + " · "
+                    + formatFileSize(entry.size), 11, p.onSurfaceVariant, 500);
+            LinearLayout.LayoutParams mlp = Ui.wrapWrap();
+            mlp.topMargin = Ui.dp(this, 2);
+            texts.addView(name, Ui.matchWrap());
+            texts.addView(meta, mlp);
+            row.addView(texts, tlp);
+
+            ImageView chevron = Widgets.icon(this, R.drawable.ic_chevron_right, p.outline, 18);
+            LinearLayout.LayoutParams chlp = new LinearLayout.LayoutParams(
+                    Ui.dp(this, 18), Ui.dp(this, 18));
+            chlp.setMarginStart(Ui.dp(this, 8));
+            row.addView(chevron, chlp);
+
+            LinearLayout.LayoutParams rlp = Ui.matchWrap();
+            if (i > 0) rlp.topMargin = Ui.dp(this, 4);
+            content.addView(row, rlp);
+        }
+
+        LinearLayout other = Widgets.buttonOutlined(this, p, "选择其他文件…",
+                R.drawable.ic_restore);
+        other.setOnClickListener(v -> {
+            if (holder[0] != null) holder[0].dismiss();
+            launchBackupDocumentPicker();
+        });
+        LinearLayout.LayoutParams olp = Ui.matchWrap();
+        olp.topMargin = Ui.dp(this, 14);
+        content.addView(other, olp);
+
+        holder[0] = showSheet(content);
+    }
+
+    private void readAndConfirmBackup(Store.BackupEntry entry) {
+        try {
+            confirmBackupImport(store.readBackup(entry));
+        } catch (Exception e) {
+            snack("读取备份失败：" + safeMessage(e));
+        }
+    }
+
+    private static String formatFileSize(long bytes) {
+        long safe = Math.max(0, bytes);
+        if (safe < 1024) return safe + " B";
+        if (safe < 1024 * 1024) {
+            return String.format(java.util.Locale.CHINA, "%.1f KB", safe / 1024f);
+        }
+        return String.format(java.util.Locale.CHINA, "%.1f MB", safe / (1024f * 1024f));
     }
 
     public void openBook(String bookId) {

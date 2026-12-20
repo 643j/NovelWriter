@@ -419,20 +419,41 @@ public class SettingsScreen {
         LinearLayout card = Widgets.card(host, p);
         card.setPadding(Ui.dp(host, 8), Ui.dp(host, 8), Ui.dp(host, 8), Ui.dp(host, 8));
 
-        LinearLayout exportRow = actionRow(R.drawable.ic_export, p.primaryContainer,
-                p.onPrimaryContainer, "导出全部作品",
+        LinearLayout exportRow = actionRow(R.drawable.ic_export, p.surfaceHigh,
+                p.onSurfaceVariant, "导出全部作品",
                 "生成 TXT 文件保存到「下载/墨笺」", p.onSurface, () -> {
                     try {
                         String path = store.exportAll();
                         host.snack("已导出：" + path);
                     } catch (Exception e) {
-                        host.snack("导出失败：" + e.getMessage());
+                        host.snack("导出失败：" + messageOf(e));
                     }
                 });
         card.addView(exportRow, Ui.matchWrap());
 
-        View div0 = divider(Ui.dp(host, 12), Ui.dp(host, 4));
-        card.addView(div0);
+        card.addView(divider(Ui.dp(host, 12), Ui.dp(host, 4)));
+
+        LinearLayout backupRow = actionRow(R.drawable.ic_save, p.primaryContainer,
+                p.onPrimaryContainer, "导出完整备份",
+                "作品、章节、统计与偏好设置保存为 JSON 文件", p.onSurface, () -> {
+                    try {
+                        String path = store.exportBackup();
+                        host.snack("备份已导出：" + path);
+                    } catch (Exception e) {
+                        host.snack("备份失败：" + messageOf(e));
+                    }
+                });
+        card.addView(backupRow, Ui.matchWrap());
+
+        card.addView(divider(Ui.dp(host, 12), Ui.dp(host, 4)));
+
+        LinearLayout restoreRow = actionRow(R.drawable.ic_restore, p.tertiaryContainer,
+                p.onTertiaryContainer, "从备份恢复",
+                "选择此前导出的 .json 备份文件，恢复作品与设置", p.onSurface,
+                () -> host.pickBackupFile());
+        card.addView(restoreRow, Ui.matchWrap());
+
+        card.addView(divider(Ui.dp(host, 12), Ui.dp(host, 4)));
 
         LinearLayout sampleRow = actionRow(R.drawable.ic_menu_book, p.secondaryContainer,
                 p.onSecondaryContainer, "载入示例作品",
@@ -446,8 +467,7 @@ public class SettingsScreen {
                                 }));
         card.addView(sampleRow, Ui.matchWrap());
 
-        View div = divider(Ui.dp(host, 12), Ui.dp(host, 4));
-        card.addView(div);
+        card.addView(divider(Ui.dp(host, 12), Ui.dp(host, 4)));
 
         LinearLayout clearRow = actionRow(R.drawable.ic_delete, p.errorContainer,
                 p.error, "清空作品与统计",
@@ -510,7 +530,8 @@ public class SettingsScreen {
 
         LinearLayout titles = Ui.column(host);
         titles.addView(Ui.serif(host, "墨笺", 22, p.onSurface, 700));
-        TextView version = Ui.text(host, "版本 1.3.0 · Material Design 3", 12, p.onSurfaceVariant, 500);
+        TextView version = Ui.text(host, "版本 " + host.versionName() + " · Material Design 3",
+                12, p.onSurfaceVariant, 500);
         LinearLayout.LayoutParams vlp = Ui.wrapWrap();
         vlp.topMargin = Ui.dp(host, 3);
         titles.addView(version, vlp);
@@ -555,6 +576,11 @@ public class SettingsScreen {
         plp.topMargin = Ui.dp(host, 14);
         card.addView(privacy, plp);
         return card;
+    }
+
+    private static String messageOf(Exception e) {
+        String msg = e.getMessage();
+        return msg == null || msg.trim().isEmpty() ? "未知错误" : msg;
     }
 
     private View divider(int topMargin, int bottomMargin) {

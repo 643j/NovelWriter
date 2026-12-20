@@ -480,6 +480,19 @@ public class StatsScreen {
         row2.addView(m3, l3);
         row2.addView(m4, l4);
         card.addView(row2, r2lp);
+
+        LinearLayout row3 = Ui.row(host);
+        row3.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams r3lp = Ui.matchWrap();
+        r3lp.topMargin = Ui.dp(host, 10);
+        LinearLayout m5 = insight("累计创作天数", store.getWritingDays(), " 天");
+        LinearLayout m6 = insight("创作日均", store.getAveragePerWritingDay(), " 字");
+        LinearLayout.LayoutParams l5 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams l6 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        l6.setMarginStart(Ui.dp(host, 10));
+        row3.addView(m5, l5);
+        row3.addView(m6, l6);
+        card.addView(row3, r3lp);
         return card;
     }
 

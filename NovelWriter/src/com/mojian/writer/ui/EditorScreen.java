@@ -1,6 +1,10 @@
 package com.mojian.writer.ui;
 
 import android.app.Dialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
@@ -73,6 +77,7 @@ public class EditorScreen {
     private LinearLayout formatButton;
     private TextView formatLabel;
     private View bottomDivider;
+    private LinearProgressView goalProgress;
     private FrameLayout editorArea;
     private ScrollView editorScroll;
     private LinearLayout editorContainer;
@@ -80,6 +85,7 @@ public class EditorScreen {
     private EditText bodyEdit;
     private TextView smallTitle;
     private TextView statusText;
+    private String statusBase = "";
     private CountUpTextView wordCountText;
     private TextView readingTimeText;
     private CountUpTextView focusCount;
@@ -102,9 +108,14 @@ public class EditorScreen {
     private long lastSnapshotTime;
     private boolean applyingHistory;
 
-    private final int sessionBaseWords;
-    private final int sessionBaseToday;
-    private final LocalDate sessionDate;
+    private final int sessionStartWords;
+    private int dayBaseWords;
+    private int dayBaseToday;
+    private LocalDate sessionDate;
+    private int sessionDelta;
+    private int currentToday;
+    private boolean goalBarReady;
+    private boolean goalNotified;
     private int chapterIndex;
 
     public EditorScreen(MainActivity host, String bookId, String chapterId) {
@@ -129,13 +140,18 @@ public class EditorScreen {
             lastSnapshotText = chapter.content == null ? "" : chapter.content;
             lastSnapshotTime = SystemClock.uptimeMillis();
             sessionDate = LocalDate.now();
-            sessionBaseWords = chapter.wordCount();
-            sessionBaseToday = store.getDailyWords(sessionDate);
+            sessionStartWords = chapter.wordCount();
+            dayBaseWords = sessionStartWords;
+            dayBaseToday = store.getDailyWords(sessionDate);
+            currentToday = dayBaseToday;
+            goalNotified = dayBaseToday >= Math.max(1, store.getDailyGoal());
             store.setLastOpened(bookId, chapterId);
         } else {
             sessionDate = LocalDate.now();
-            sessionBaseWords = 0;
-            sessionBaseToday = 0;
+            sessionStartWords = 0;
+            dayBaseWords = 0;
+            dayBaseToday = 0;
+            currentToday = 0;
         }
     }
 
@@ -346,12 +362,11 @@ public class EditorScreen {
         bodyEdit.addTextChangedListener(new SimpleWatcher() {
             @Override public void afterTextChanged(Editable s) {
                 String text = s == null ? "" : s.toString();
-                chapter.content = text;
+                chapter.setContent(text);
                 if (!applyingHistory) {
                     long now = SystemClock.uptimeMillis();
                     if (now - lastSnapshotTime > 700L) {
-                        undoStack.push(lastSnapshotText);
-                        if (undoStack.size() > 100) undoStack.removeLast();
+                        pushUndoSnapshot(lastSnapshotText);
                         redoStack.clear();
                     }
                     lastSnapshotText = text;
@@ -383,6 +398,7 @@ public class EditorScreen {
         // Focus-mode floating controls.
         focusExit = new ImageView(host);
         focusExit.setImageResource(R.drawable.ic_fullscreen_exit);
+        focusExit.setContentDescription("退出专注模式");
         focusExit.setColorFilter(editorText);
         focusExit.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         focusExit.setPadding(Ui.dp(host, 11), Ui.dp(host, 11), Ui.dp(host, 11), Ui.dp(host, 11));
@@ -408,6 +424,13 @@ public class EditorScreen {
                 Gravity.BOTTOM | Gravity.START);
         fclp.setMargins(Ui.dp(host, 20), 0, 0, Ui.dp(host, 18));
         editorArea.addView(focusCount, fclp);
+
+        goalProgress = new LinearProgressView(host);
+        goalProgress.setColors(Theme.alpha(editorOutline, 0.85f), editorAccent);
+        goalProgress.setProgress(0f);
+        goalProgress.setContentDescription("今日写作目标进度");
+        mainColumn.addView(goalProgress, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 4)));
 
         bottomDivider = new View(host);
         bottomDivider.setBackgroundColor(Theme.alpha(editorOutline, 0.7f));
@@ -443,7 +466,10 @@ public class EditorScreen {
         smallTitle = Ui.text(host, chapter.displayTitle(), 15, editorText, 600);
         smallTitle.setSingleLine(true);
         smallTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        statusText = Ui.text(host, initialStatus(), 11, editorMuted, 500);
+        statusBase = initialStatus();
+        statusText = Ui.text(host, withSessionDelta(statusBase), 11, editorMuted, 500);
+        statusText.setSingleLine(true);
+        statusText.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams slp = Ui.wrapWrap();
         slp.topMargin = Ui.dp(host, 2);
         titles.addView(smallTitle, Ui.matchWrap());
@@ -562,9 +588,11 @@ public class EditorScreen {
 
     private void updateWordCounts() {
         if (bodyEdit == null || chapter == null) return;
-        int count = Chapter.countWords(bodyEdit.getText().toString());
+        rolloverDayIfNeeded();
+        int count = chapter.wordCount();
         int minutes = Math.max(1, (count + 299) / 300);
         if (wordCountText != null) wordCountText.setCount(count);
+        sessionDelta = count - sessionStartWords;
         if (count == 0) {
             if (readingTimeText != null) readingTimeText.setText("· 尚未开始");
             if (focusCount != null) {
@@ -574,7 +602,10 @@ public class EditorScreen {
         } else {
             if (readingTimeText != null) readingTimeText.setText("· 约 " + minutes + " 分钟");
             if (focusCount != null) {
-                focusCount.setNumberAffixes("", " 字 · 约 " + minutes + " 分钟");
+                String suffix = sessionDelta > 0
+                        ? " 字 · 本次 +" + Ui.formatNumber(sessionDelta)
+                        : " 字 · 约 " + minutes + " 分钟";
+                focusCount.setNumberAffixes("", suffix);
                 focusCount.setCount(count);
             }
         }
@@ -584,9 +615,60 @@ public class EditorScreen {
                     + Ui.formatNumber(book.wordCount()) + " 字");
         }
 
-        int delta = count - sessionBaseWords;
-        int today = Math.max(0, sessionBaseToday + delta);
-        store.setDailyWords(sessionDate, today, false);
+        currentToday = Math.max(0, dayBaseToday + (count - dayBaseWords));
+        store.setDailyWords(sessionDate, currentToday, false);
+
+        int goal = Math.max(1, store.getDailyGoal());
+        float progress = Math.min(1f, currentToday / (float) goal);
+        if (goalProgress != null) {
+            if (!goalBarReady) {
+                goalBarReady = true;
+                goalProgress.setProgressAnimated(progress, 90L);
+            } else {
+                goalProgress.setProgress(progress);
+            }
+            goalProgress.setContentDescription("今日已写 " + Ui.formatNumber(currentToday)
+                    + " 字，目标 " + Ui.formatNumber(goal) + " 字");
+        }
+        if (!goalNotified && dayBaseToday < goal && currentToday >= goal) {
+            goalNotified = true;
+            host.snack("今日目标已达成，继续保持！");
+        }
+        setStatus(statusBase);
+    }
+
+    /** Moves the daily counter across midnight without losing the previous day's words. */
+    private void rolloverDayIfNeeded() {
+        LocalDate today = LocalDate.now();
+        if (today.equals(sessionDate)) return;
+        store.setDailyWords(sessionDate, currentToday, true);
+        int count = chapter == null ? 0 : chapter.wordCount();
+        sessionDate = today;
+        dayBaseToday = store.getDailyWords(today);
+        dayBaseWords = count;
+        currentToday = dayBaseToday;
+        goalNotified = dayBaseToday >= Math.max(1, store.getDailyGoal());
+        goalBarReady = false;
+    }
+
+    private void setStatus(String base) {
+        statusBase = base == null ? "" : base;
+        if (statusText != null) statusText.setText(withSessionDelta(statusBase));
+    }
+
+    private String withSessionDelta(String base) {
+        String value = base == null ? "" : base;
+        if (sessionDelta > 0) {
+            return value + " · 本次 +" + Ui.formatNumber(sessionDelta) + " 字";
+        }
+        return value;
+    }
+
+    private void pushUndoSnapshot(String snapshot) {
+        if (snapshot == null) return;
+        if (!undoStack.isEmpty() && snapshot.equals(undoStack.peek())) return;
+        undoStack.push(snapshot);
+        if (undoStack.size() > 100) undoStack.removeLast();
     }
 
     private void updateHistoryButtons() {
@@ -606,7 +688,7 @@ public class EditorScreen {
         if (undoStack.isEmpty() || bodyEdit == null) return;
         String current = bodyEdit.getText().toString();
         String previous = undoStack.pop();
-        redoStack.push(current);
+        if (redoStack.isEmpty() || !current.equals(redoStack.peek())) redoStack.push(current);
         if (redoStack.size() > 100) redoStack.removeLast();
         applyingHistory = true;
         bodyEdit.setText(previous);
@@ -621,8 +703,7 @@ public class EditorScreen {
         if (redoStack.isEmpty() || bodyEdit == null) return;
         String current = bodyEdit.getText().toString();
         String next = redoStack.pop();
-        undoStack.push(current);
-        if (undoStack.size() > 100) undoStack.removeLast();
+        pushUndoSnapshot(current);
         applyingHistory = true;
         bodyEdit.setText(next);
         bodyEdit.setSelection(next.length());
@@ -634,9 +715,7 @@ public class EditorScreen {
 
     private void scheduleSave() {
         handler.removeCallbacks(saveRunnable);
-        if (statusText != null) {
-            statusText.setText(autoSave ? "正在保存…" : "未保存");
-        }
+        setStatus(autoSave ? "正在保存…" : "未保存");
         if (autoSave) handler.postDelayed(saveRunnable, 800L);
     }
 
@@ -652,7 +731,7 @@ public class EditorScreen {
             return;
         }
         if (titleEdit != null) chapter.title = titleEdit.getText().toString().trim();
-        if (bodyEdit != null) chapter.content = bodyEdit.getText().toString();
+        if (bodyEdit != null) chapter.setContent(bodyEdit.getText().toString());
         long now = System.currentTimeMillis();
         chapter.updatedAt = now;
         book.updatedAt = now;
@@ -660,7 +739,7 @@ public class EditorScreen {
         store.saveStats();
         store.setLastOpened(bookId, chapterId);
         dirty = false;
-        if (statusText != null) statusText.setText("已保存 · " + Ui.formatClock(now));
+        setStatus("已保存 · " + Ui.formatClock(now));
         if (manual) host.snack("已保存");
     }
 
@@ -684,6 +763,7 @@ public class EditorScreen {
             fadeBar(topBar, true, reduced);
             fadeBar(bottomBar, true, reduced);
             fadeBar(bottomDivider, true, reduced);
+            fadeBar(goalProgress, true, reduced);
             fadeBar(sidebarWrapper, true, reduced);
             if (focusExit != null) {
                 focusExit.setVisibility(View.VISIBLE);
@@ -713,6 +793,7 @@ public class EditorScreen {
             fadeBar(topBar, false, reduced);
             fadeBar(bottomBar, false, reduced);
             fadeBar(bottomDivider, false, reduced);
+            fadeBar(goalProgress, false, reduced);
             fadeBar(sidebarWrapper, false, reduced);
             if (focusExit != null) {
                 if (reduced) focusExit.setVisibility(View.GONE);
@@ -958,9 +1039,11 @@ public class EditorScreen {
 
     private void showEditorActions() {
         host.showActions(chapter.displayTitle(),
-                new String[]{"重命名章节", "导出本章 TXT", "删除本章"},
-                new int[]{R.drawable.ic_edit, R.drawable.ic_export, R.drawable.ic_delete},
-                2, index -> {
+                new String[]{"重命名章节", "查找与替换", "复制本章正文", "分享本章",
+                        "导出本章 TXT", "删除本章"},
+                new int[]{R.drawable.ic_edit, R.drawable.ic_search, R.drawable.ic_copy,
+                        R.drawable.ic_export, R.drawable.ic_save, R.drawable.ic_delete},
+                5, index -> {
                     if (index == 0) {
                         host.showInput("重命名章节", "章节标题", chapter.displayTitle(), "保存",
                                 value -> {
@@ -974,6 +1057,12 @@ public class EditorScreen {
                                     }
                                 });
                     } else if (index == 1) {
+                        showFindReplaceSheet();
+                    } else if (index == 2) {
+                        copyChapterText();
+                    } else if (index == 3) {
+                        shareChapterText();
+                    } else if (index == 4) {
                         try {
                             saveNow(false);
                             String path = store.exportChapter(book, chapter);
@@ -981,7 +1070,7 @@ public class EditorScreen {
                         } catch (Exception e) {
                             host.snack("导出失败：" + e.getMessage());
                         }
-                    } else if (index == 2) {
+                    } else if (index == 5) {
                         host.showConfirm("删除「" + chapter.displayTitle() + "」？",
                                 "这一章的正文将被永久删除，无法恢复。", "删除", true, () -> {
                                     handler.removeCallbacks(saveRunnable);
@@ -991,6 +1080,183 @@ public class EditorScreen {
                                 });
                     }
                 });
+    }
+
+    private void copyChapterText() {
+        saveNow(false);
+        ClipboardManager clipboard = (ClipboardManager) host.getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            host.snack("无法访问剪贴板");
+            return;
+        }
+        String text = chapter.content == null ? "" : chapter.content;
+        clipboard.setPrimaryClip(ClipData.newPlainText(chapter.displayTitle(), text));
+        host.snack("已复制本章正文");
+    }
+
+    private void shareChapterText() {
+        saveNow(false);
+        String body = chapter.content == null ? "" : chapter.content;
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_SUBJECT,
+                "《" + book.displayTitle() + "》" + chapter.displayTitle());
+        send.putExtra(Intent.EXTRA_TEXT,
+                "《" + book.displayTitle() + "》\n" + chapter.displayTitle() + "\n\n" + body);
+        try {
+            host.startActivity(Intent.createChooser(send, "分享章节"));
+        } catch (Exception e) {
+            host.snack("没有可用的分享应用");
+        }
+    }
+
+    private void showFindReplaceSheet() {
+        LinearLayout content = Ui.column(host);
+        content.setPadding(Ui.dp(host, 22), Ui.dp(host, 4), Ui.dp(host, 22), Ui.dp(host, 20));
+
+        content.addView(Ui.serif(host, "查找与替换", 22, p.onSurface, 700), Ui.matchWrap());
+        TextView sub = Ui.text(host, "在当前章节正文中查找，或一次替换全部匹配内容。",
+                13, p.onSurfaceVariant, 500);
+        LinearLayout.LayoutParams slp = Ui.matchWrap();
+        slp.topMargin = Ui.dp(host, 4);
+        content.addView(sub, slp);
+
+        TextView findLabel = Widgets.sectionLabel(host, p, "查找内容");
+        LinearLayout.LayoutParams fllp = Ui.matchWrap();
+        fllp.topMargin = Ui.dp(host, 16);
+        content.addView(findLabel, fllp);
+        EditText findField = Widgets.textField(host, p, "输入要查找的文字", false);
+        LinearLayout.LayoutParams fflp = Ui.matchWrap();
+        fflp.topMargin = Ui.dp(host, 8);
+        content.addView(findField, fflp);
+
+        TextView replaceLabel = Widgets.sectionLabel(host, p, "替换为");
+        LinearLayout.LayoutParams rllp = Ui.matchWrap();
+        rllp.topMargin = Ui.dp(host, 14);
+        content.addView(replaceLabel, rllp);
+        EditText replaceField = Widgets.textField(host, p, "留空表示删除匹配内容", false);
+        LinearLayout.LayoutParams rflp = Ui.matchWrap();
+        rflp.topMargin = Ui.dp(host, 8);
+        content.addView(replaceField, rflp);
+
+        TextView info = Ui.text(host, "输入关键词后显示匹配数量", 12, p.onSurfaceVariant, 500);
+        LinearLayout.LayoutParams ilp = Ui.matchWrap();
+        ilp.topMargin = Ui.dp(host, 12);
+        content.addView(info, ilp);
+
+        final Dialog[] holder = new Dialog[1];
+        Runnable updateCount = () -> {
+            String find = findField.getText().toString();
+            if (find.isEmpty()) {
+                info.setText("输入关键词后显示匹配数量");
+                info.setTextColor(p.onSurfaceVariant);
+                return;
+            }
+            int count = countOccurrences(bodyEdit.getText().toString(), find);
+            if (count == 0) {
+                info.setText("未找到匹配内容");
+                info.setTextColor(p.error);
+            } else {
+                info.setText("找到 " + count + " 处匹配");
+                info.setTextColor(p.primary);
+            }
+        };
+        findField.addTextChangedListener(new SimpleWatcher() {
+            @Override public void afterTextChanged(Editable s) {
+                updateCount.run();
+            }
+        });
+
+        LinearLayout buttons = Ui.row(host);
+        buttons.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        LinearLayout.LayoutParams blp = Ui.matchWrap();
+        blp.topMargin = Ui.dp(host, 18);
+        content.addView(buttons, blp);
+        LinearLayout locate = Widgets.buttonTonal(host, p, "定位下一处", R.drawable.ic_search);
+        LinearLayout replaceAll = Widgets.buttonFilled(host, p, "全部替换", 0);
+        LinearLayout.LayoutParams lplp = Ui.wrapWrap();
+        lplp.setMarginEnd(Ui.dp(host, 8));
+        buttons.addView(locate, lplp);
+        buttons.addView(replaceAll, Ui.wrapWrap());
+
+        holder[0] = host.showSheet(content);
+
+        locate.setOnClickListener(v -> {
+            String find = findField.getText().toString();
+            if (find.isEmpty()) {
+                findField.setError("请输入要查找的内容");
+                findField.requestFocus();
+                return;
+            }
+            String body = bodyEdit.getText().toString();
+            int total = countOccurrences(body, find);
+            if (total == 0) {
+                info.setText("未找到匹配内容");
+                info.setTextColor(p.error);
+                return;
+            }
+            int selectionEnd = bodyEdit.getSelectionEnd();
+            if (selectionEnd < 0) selectionEnd = 0;
+            int idx = body.indexOf(find, Math.min(selectionEnd, body.length()));
+            if (idx < 0 && selectionEnd > 0) idx = body.indexOf(find, 0);
+            if (idx < 0) idx = body.indexOf(find);
+            if (idx < 0) return;
+            final int start = idx;
+            final int length = find.length();
+            if (holder[0] != null) holder[0].dismiss();
+            bodyEdit.postDelayed(() -> {
+                bodyEdit.requestFocus();
+                bodyEdit.setSelection(start, start + length);
+            }, 120L);
+            host.snack("已定位到匹配内容，共 " + total + " 处");
+        });
+
+        replaceAll.setOnClickListener(v -> {
+            String find = findField.getText().toString();
+            if (find.isEmpty()) {
+                findField.setError("请输入要查找的内容");
+                findField.requestFocus();
+                return;
+            }
+            String replacement = replaceField.getText().toString();
+            String current = bodyEdit.getText().toString();
+            int count = countOccurrences(current, find);
+            if (count == 0) {
+                info.setText("未找到匹配内容");
+                info.setTextColor(p.error);
+                return;
+            }
+            if (find.equals(replacement)) {
+                info.setText("替换内容与查找内容相同");
+                info.setTextColor(p.onSurfaceVariant);
+                return;
+            }
+            String next = current.replace(find, replacement);
+            pushUndoSnapshot(current);
+            redoStack.clear();
+            applyingHistory = true;
+            bodyEdit.setText(next);
+            bodyEdit.setSelection(next.length());
+            applyingHistory = false;
+            lastSnapshotText = next;
+            lastSnapshotTime = SystemClock.uptimeMillis();
+            updateHistoryButtons();
+            if (holder[0] != null) holder[0].dismiss();
+            host.snack("已替换 " + count + " 处，可使用撤销恢复");
+        });
+    }
+
+    private static int countOccurrences(String text, String needle) {
+        if (text == null || needle == null || needle.isEmpty()) return 0;
+        int count = 0;
+        int from = 0;
+        while (true) {
+            int idx = text.indexOf(needle, from);
+            if (idx < 0) break;
+            count++;
+            from = idx + needle.length();
+        }
+        return count;
     }
 
     private void showTypographySheet() {
@@ -1099,6 +1365,9 @@ public class EditorScreen {
         if (editorContainer != null) editorContainer.setBackgroundColor(editorBg);
         if (bottomBar != null) bottomBar.setBackgroundColor(editorBar);
         if (bottomDivider != null) bottomDivider.setBackgroundColor(Theme.alpha(editorOutline, 0.7f));
+        if (goalProgress != null) {
+            goalProgress.setColors(Theme.alpha(editorOutline, 0.85f), editorAccent);
+        }
 
         if (titleEdit != null) {
             titleEdit.setTextColor(editorText);

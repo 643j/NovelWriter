@@ -1,9 +1,16 @@
 package com.mojian.writer.ui;
 
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextWatcher;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -27,6 +34,8 @@ import java.util.Locale;
 /** Bookshelf / home destination. */
 public class HomeScreen {
     private static final String[] GENRES = {"都市", "悬疑", "科幻", "奇幻", "言情", "治愈"};
+    private static final long SEARCH_DEBOUNCE_MS = 160L;
+    private static final int MAX_CHAPTER_HITS = 20;
 
     private final MainActivity host;
     private final Store store;
@@ -37,7 +46,10 @@ public class HomeScreen {
     private LinearLayout shelfContainer;
     private EditText searchField;
     private ImageView clearSearch;
+    private LinearLayout fab;
     private String query = "";
+    private final Handler searchHandler = new Handler(Looper.getMainLooper());
+    private Runnable searchRunnable;
 
     public HomeScreen(MainActivity host) {
         this.host = host;
@@ -126,7 +138,7 @@ public class HomeScreen {
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 96), Gravity.BOTTOM);
         root.addView(scrim, scrimLp);
 
-        LinearLayout fab = Widgets.extendedFab(host, p, "新建作品", R.drawable.ic_add);
+        fab = Widgets.extendedFab(host, p, "新建作品", R.drawable.ic_add);
         fab.setOnClickListener(v -> showNewBookSheet());
         FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -458,7 +470,7 @@ public class HomeScreen {
         ImageView searchIcon = Widgets.icon(host, R.drawable.ic_search, p.onSurfaceVariant, 19);
         searchBox.addView(searchIcon);
         searchField = new EditText(host);
-        searchField.setHint("搜索作品、类型或章节");
+        searchField.setHint("搜索作品、章节标题或正文");
         searchField.setHintTextColor(p.onSurfaceVariant);
         searchField.setTextColor(p.onSurface);
         searchField.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
@@ -483,13 +495,17 @@ public class HomeScreen {
         searchField.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                query = s == null ? "" : s.toString().trim();
-                clearSearch.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
-                renderBooks();
+                String raw = s == null ? "" : s.toString();
+                query = raw.trim();
+                clearSearch.setVisibility(raw.isEmpty() ? View.GONE : View.VISIBLE);
+                if (searchRunnable != null) searchHandler.removeCallbacks(searchRunnable);
+                searchRunnable = () -> renderBooks();
+                searchHandler.postDelayed(searchRunnable, query.isEmpty() ? 0L : SEARCH_DEBOUNCE_MS);
             }
             @Override public void afterTextChanged(Editable s) {}
         });
         clearSearch.setOnClickListener(v -> {
+            if (searchRunnable != null) searchHandler.removeCallbacks(searchRunnable);
             searchField.setText("");
             query = "";
             clearSearch.setVisibility(View.GONE);
@@ -511,27 +527,94 @@ public class HomeScreen {
         if (shelfContainer == null) return;
         shelfContainer.removeAllViews();
         List<Book> all = store.getBooksSorted();
-        List<Book> filtered = new ArrayList<>();
-        String q = query.toLowerCase(Locale.ROOT);
-        for (Book b : all) {
-            if (q.isEmpty() || matches(b, q)) filtered.add(b);
-        }
-
         if (all.isEmpty()) {
             shelfContainer.addView(Widgets.emptyState(host, p, R.drawable.ic_menu_book,
                     "书架还是空的", "写下第一个故事，让灵感有处安放。", "新建作品",
                     this::showNewBookSheet));
             return;
         }
-        if (filtered.isEmpty()) {
+
+        String q = query.trim();
+        // Keep the FAB out of the way while browsing search results, especially
+        // on 320dp phones where it would cover the first matching chapter.
+        if (fab != null) fab.setVisibility(q.isEmpty() ? View.VISIBLE : View.GONE);
+        if (q.isEmpty()) {
+            renderShelfBooks(all);
+            return;
+        }
+
+        List<Book> bookHits = new ArrayList<>();
+        List<SearchHit> chapterHits = new ArrayList<>();
+        int totalChapterHits = 0;
+        for (Book b : all) {
+            if (contains(b.title, q) || contains(b.genre, q) || contains(b.description, q)) {
+                bookHits.add(b);
+            }
+            for (Chapter c : b.chapters) {
+                String snippet = chapterMatchSnippet(c, q);
+                if (snippet != null) {
+                    totalChapterHits++;
+                    if (chapterHits.size() < MAX_CHAPTER_HITS) {
+                        chapterHits.add(new SearchHit(b, c, snippet));
+                    }
+                }
+            }
+        }
+
+        if (bookHits.isEmpty() && totalChapterHits == 0) {
             shelfContainer.addView(Widgets.emptyState(host, p, R.drawable.ic_search,
-                    "没有找到相关作品", "换个关键词试试，或清空搜索。", "清空搜索",
+                    "没有找到相关内容", "换个关键词试试，或清空搜索。", "清空搜索",
                     () -> {
                         if (searchField != null) searchField.setText("");
                     }));
             return;
         }
 
+        if (totalChapterHits > 0) {
+            LinearLayout header = Ui.row(host);
+            header.addView(Ui.text(host, "章节匹配", 13, p.onSurfaceVariant, 700));
+            TextView count = Widgets.chip(host, totalChapterHits + " 章",
+                    p.primaryContainer, p.onPrimaryContainer);
+            LinearLayout.LayoutParams clp = Ui.wrapWrap();
+            clp.setMarginStart(Ui.dp(host, 8));
+            header.addView(count, clp);
+            shelfContainer.addView(header, Ui.matchWrap());
+
+            for (int i = 0; i < chapterHits.size(); i++) {
+                LinearLayout.LayoutParams lp = Ui.matchWrap();
+                lp.topMargin = Ui.dp(host, i == 0 ? 10 : 8);
+                shelfContainer.addView(buildChapterHit(chapterHits.get(i), q), lp);
+            }
+            if (totalChapterHits > chapterHits.size()) {
+                TextView more = Ui.text(host, "仅显示前 " + chapterHits.size() + " 章，"
+                        + "输入更具体的关键词可缩小范围", 11, p.outline, 500);
+                LinearLayout.LayoutParams mlp = Ui.matchWrap();
+                mlp.topMargin = Ui.dp(host, 8);
+                shelfContainer.addView(more, mlp);
+            }
+        }
+
+        if (!bookHits.isEmpty()) {
+            LinearLayout header = Ui.row(host);
+            LinearLayout.LayoutParams hlp = Ui.matchWrap();
+            if (totalChapterHits > 0) hlp.topMargin = Ui.dp(host, 18);
+            header.addView(Ui.text(host, "作品匹配", 13, p.onSurfaceVariant, 700));
+            TextView count = Widgets.chip(host, bookHits.size() + " 部",
+                    p.surfaceHigh, p.onSurfaceVariant);
+            LinearLayout.LayoutParams clp = Ui.wrapWrap();
+            clp.setMarginStart(Ui.dp(host, 8));
+            header.addView(count, clp);
+            shelfContainer.addView(header, hlp);
+
+            for (int i = 0; i < bookHits.size(); i++) {
+                LinearLayout.LayoutParams lp = Ui.matchWrap();
+                lp.topMargin = Ui.dp(host, i == 0 ? 10 : 12);
+                shelfContainer.addView(buildBookCard(bookHits.get(i), false), lp);
+            }
+        }
+    }
+
+    private void renderShelfBooks(List<Book> filtered) {
         if (grid) {
             for (int i = 0; i < filtered.size(); i += 2) {
                 LinearLayout row = Ui.row(host);
@@ -570,16 +653,149 @@ public class HomeScreen {
         }
     }
 
-    private boolean matches(Book b, String q) {
-        if (contains(b.title, q) || contains(b.genre, q) || contains(b.description, q)) return true;
-        for (Chapter c : b.chapters) {
-            if (contains(c.title, q)) return true;
+    private View buildChapterHit(SearchHit hit, String q) {
+        LinearLayout card = Ui.row(host);
+        card.setGravity(Gravity.TOP);
+        card.setPadding(Ui.dp(host, 13), Ui.dp(host, 12), Ui.dp(host, 12), Ui.dp(host, 12));
+        GradientDrawable bg = Ui.roundedStroke(p.surfaceLow,
+                Theme.alpha(p.outlineVariant, 0.6f), Ui.dp(host, 1), Ui.dp(host, 18));
+        card.setBackground(Ui.ripple(bg, p.ripple));
+        card.setClipToOutline(true);
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setContentDescription(hit.book.displayTitle() + " " + hit.chapter.displayTitle());
+        card.setOnClickListener(v -> host.openEditor(hit.book.id, hit.chapter.id));
+
+        FrameLayout badge = new FrameLayout(host);
+        badge.setBackground(Ui.rounded(p.primaryContainer, Ui.dp(host, 12)));
+        badge.addView(Widgets.icon(host, R.drawable.ic_description, p.onPrimaryContainer, 18),
+                new FrameLayout.LayoutParams(Ui.dp(host, 18), Ui.dp(host, 18), Gravity.CENTER));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(host, 38), Ui.dp(host, 38));
+        blp.setMarginEnd(Ui.dp(host, 12));
+        card.addView(badge, blp);
+
+        LinearLayout info = Ui.column(host);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        card.addView(info, ilp);
+
+        LinearLayout top = Ui.row(host);
+        TextView title = Ui.serif(host, highlight(hit.chapter.displayTitle(), q, p.primary),
+                15, p.onSurface, 700);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView words = Ui.text(host, Ui.formatNumber(hit.chapter.wordCount()) + " 字",
+                11, p.onSurfaceVariant, 600);
+        LinearLayout.LayoutParams wlp = Ui.wrapWrap();
+        wlp.setMarginStart(Ui.dp(host, 8));
+        top.addView(words, wlp);
+        info.addView(top, Ui.matchWrap());
+
+        int index = hit.book.chapters.indexOf(hit.chapter) + 1;
+        String meta = "《" + hit.book.displayTitle() + "》"
+                + (index > 0 ? " · 第 " + index + " 章" : "");
+        TextView metaView = Ui.text(host, meta, 11, p.outline, 500);
+        metaView.setSingleLine(true);
+        metaView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams mlp = Ui.wrapWrap();
+        mlp.topMargin = Ui.dp(host, 2);
+        info.addView(metaView, mlp);
+
+        TextView snippet = Ui.text(host,
+                highlight(hit.snippet, q, p.primary), 12, p.onSurfaceVariant, 500);
+        snippet.setMaxLines(2);
+        snippet.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        snippet.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams slp = Ui.matchWrap();
+        slp.topMargin = Ui.dp(host, 4);
+        info.addView(snippet, slp);
+
+        ImageView chevron = Widgets.icon(host, R.drawable.ic_chevron_right, p.outline, 18);
+        LinearLayout.LayoutParams chlp = new LinearLayout.LayoutParams(Ui.dp(host, 18), Ui.dp(host, 18));
+        chlp.setMarginStart(Ui.dp(host, 6));
+        card.addView(chevron, chlp);
+        return card;
+    }
+
+    private String chapterMatchSnippet(Chapter c, String q) {
+        int idx = indexOfIgnoreCase(c.content, q, 0);
+        if (idx >= 0) return contentSnippet(c.content, idx, q.length());
+        if (contains(c.title, q)) {
+            String excerpt = c.excerpt(72);
+            return excerpt.isEmpty() ? "章节标题匹配" : excerpt;
         }
-        return false;
+        return null;
+    }
+
+    private static String contentSnippet(String content, int matchIndex, int matchLen) {
+        int start = Math.max(0, matchIndex - 24);
+        int end = Math.min(content.length(), matchIndex + matchLen + 56);
+        if (start > 0 && Character.isLowSurrogate(content.charAt(start))) start--;
+        if (end < content.length() && Character.isLowSurrogate(content.charAt(end))) end++;
+        String raw = content.substring(start, end);
+        StringBuilder sb = new StringBuilder(raw.length());
+        boolean pendingSpace = false;
+        for (int i = 0; i < raw.length(); i++) {
+            char ch = raw.charAt(i);
+            if (Character.isWhitespace(ch)) {
+                if (sb.length() > 0) pendingSpace = true;
+            } else {
+                if (pendingSpace) {
+                    sb.append(' ');
+                    pendingSpace = false;
+                }
+                sb.append(ch);
+            }
+        }
+        String snippet = sb.toString().trim();
+        if (start > 0) snippet = "…" + snippet;
+        if (end < content.length()) snippet = snippet + "…";
+        return snippet;
+    }
+
+    private SpannableString highlight(String text, String q, int accentColor) {
+        String value = text == null ? "" : text;
+        SpannableString sp = new SpannableString(value);
+        if (q == null || q.isEmpty() || q.length() > value.length()) return sp;
+        int from = 0;
+        while (from <= value.length() - q.length()) {
+            int idx = indexOfIgnoreCase(value, q, from);
+            if (idx < 0) break;
+            int end = idx + q.length();
+            sp.setSpan(new ForegroundColorSpan(accentColor), idx, end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sp.setSpan(new StyleSpan(Typeface.BOLD), idx, end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            from = Math.max(end, idx + 1);
+        }
+        return sp;
+    }
+
+    private static int indexOfIgnoreCase(String text, String q, int from) {
+        if (text == null || q == null || q.isEmpty()) return -1;
+        int max = text.length() - q.length();
+        for (int i = Math.max(0, from); i <= max; i++) {
+            if (text.regionMatches(true, i, q, 0, q.length())) return i;
+        }
+        return -1;
     }
 
     private static boolean contains(String value, String q) {
-        return value != null && value.toLowerCase(Locale.ROOT).contains(q);
+        return indexOfIgnoreCase(value, q, 0) >= 0;
+    }
+
+    private static final class SearchHit {
+        final Book book;
+        final Chapter chapter;
+        final String snippet;
+
+        SearchHit(Book book, Chapter chapter, String snippet) {
+            this.book = book;
+            this.chapter = chapter;
+            this.snippet = snippet;
+        }
     }
 
     private View buildBookCard(Book book, boolean gridMode) {
