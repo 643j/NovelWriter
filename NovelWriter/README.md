@@ -4,6 +4,8 @@
 
 应用使用纯 Android Framework（Java）实现，**不依赖第三方库、不需要联网权限**，所有作品与统计均保存在本机。
 
+当前版本：**1.1.0**（`versionCode 2`） · [更新记录](CHANGELOG.md)
+
 | 书架（浅色） | 作品与章节 | 编辑器 |
 | --- | --- | --- |
 | ![书架](docs/screenshots/home-light.png) | ![作品](docs/screenshots/book-light.png) | ![编辑器](docs/screenshots/editor-light.png) |
@@ -80,18 +82,24 @@
 
 ```text
 NovelWriter/
-├── AndroidManifest.xml
-├── build.sh                  # 一键编译、D8、签名并验证 APK
-├── docs/screenshots/         # 实际运行截图
+├── AndroidManifest.xml       # 应用清单：包名、版本、入口 Activity
+├── build.sh                  # 一键编译、D8、签名、验证并清理中间文件
+├── README.md                 # 项目说明与构建文档
+├── CHANGELOG.md              # 版本更新记录
+├── .gitattributes            # 文本换行与二进制文件约定
+├── .gitignore                # 构建产物、IDE、签名与日志忽略规则
+├── docs/
+│   └── screenshots/          # 实际运行截图（含主题控件特写）
 ├── res/
-│   ├── drawable/             # 自绘矢量图标与自适应启动图标
-│   ├── mipmap-anydpi-v26/
+│   ├── drawable/             # 自绘矢量图标与启动图标前景
+│   ├── mipmap-anydpi-v26/    # 自适应启动图标
 │   └── values/               # 应用名、主题基础色
 └── src/com/mojian/writer/
-    ├── MainActivity.java     # 单 Activity 路由、自适应壳层、Snackbar、系统栏
+    ├── MainActivity.java     # 单 Activity 路由、自适应壳层、主题转场、Snackbar
     ├── data/Store.java       # JSON 本地持久化、示例数据、统计、导出、偏好设置
-    ├── model/Book.java
-    ├── model/Chapter.java    # 章节与字数统计
+    ├── model/
+    │   ├── Book.java         # 作品与章节集合
+    │   └── Chapter.java      # 章节与字数统计
     └── ui/
         ├── Theme.java        # Material 3 浅色 / 深色语义色
         ├── Ui.java           # dp / 字体 / 圆角 / Ripple / 时间格式等工具
@@ -100,7 +108,7 @@ NovelWriter/
         ├── RingProgressView.java
         ├── LinearProgressView.java
         ├── BarChartView.java
-        ├── SegmentedView.java
+        ├── SegmentedView.java    # 带滑动胶囊与颜色过渡的分段控件
         ├── MaterialSwitch.java
         ├── HomeScreen.java
         ├── BookScreen.java
@@ -120,15 +128,19 @@ cd NovelWriter
 ./build.sh --run
 ```
 
-构建产物：`NovelWriter/build/app.apk`。
-
 默认 SDK 路径为 `$HOME/.local/share/arlinux/android-sdk`，可通过环境变量覆盖：
 
 ```bash
 ARLINUX_ANDROID_SDK=/path/to/android-sdk ./build.sh
 ```
 
-手动启动已构建的 APK：
+构建产物：`NovelWriter/build/app.apk`。脚本会在构建成功后自动清理类文件、dex、未签名 APK 等中间产物，因此 `build/` 目录中只保留最终 APK。
+
+### 安装
+
+将 `NovelWriter/build/app.apk` 传到手机安装即可。当前版本使用与上一版相同的调试签名，可直接覆盖安装并保留本地作品。
+
+在 ARLinux 运行时中启动已构建的 APK：
 
 ```bash
 arlinux-app --apk "$PWD/build/app.apk"
@@ -145,7 +157,7 @@ arlinux-app --apk "$PWD/build/app.apk"
 - 权限：无网络权限、无存储权限（API 29+ 使用 MediaStore）
 
 ## 验证记录
-在 ARLinux 宿主 Android 运行时（API 34，`densityDpi=240`，2400×1080 显示）中实际构建、安装启动并交互验证：
+在 ARLinux 宿主 Android 运行时（API 34，`densityDpi=240`；横屏 2400×1080 与竖屏 1080×2400）中实际构建、安装启动并交互验证：
 - 书架、作品详情、章节列表、编辑器、统计、设置页面渲染与自适应双栏 / 导航栏布局。
 - 主题模式分段控件：胶囊滑动、文字 / 图标颜色过渡、动态状态说明、深浅主题整屏交叉淡入、连续快速切换与「跟随系统 / 浅色」同配色不重建逻辑。
 - 新建作品并自动创建第一章、新建 / 切换章节、修改标题、正文输入、字数实时更新、自动保存、撤销 / 重做。

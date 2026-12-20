@@ -5,8 +5,8 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 sdk=${ARLINUX_ANDROID_SDK:-$HOME/.local/share/arlinux/android-sdk}
 [[ -f $sdk/android.jar && -f $sdk/r8.jar ]] || { echo 'Android SDK data not found. Run the ARLinux android-dev setup first.' >&2; exit 1; }
 
+rm -rf build
 mkdir -p build/{generated,classes,dex}
-find build/classes build/generated build/dex -type f -delete
 
 aapt package -f -m -J build/generated -M AndroidManifest.xml -S res -I "$sdk/android.jar" -F build/resources.apk
 find src build/generated -name '*.java' -print > build/sources.list
@@ -23,6 +23,13 @@ if [[ ! -f $sdk/debug.p12 ]]; then
 fi
 apksigner sign --ks "$sdk/debug.p12" --ks-pass pass:android --out build/app.apk build/unsigned.apk
 apksigner verify --verbose build/app.apk | head -5
+
+# Keep the deliverable tidy: build/ contains only the signed APK.
+rm -rf build/generated build/classes build/dex \
+       build/classes.jar build/sources.list build/resources.apk \
+       build/unsigned.apk build/app.apk.idsig
+chmod 755 build
+chmod 644 build/app.apk
 
 echo "Built $PWD/build/app.apk on $(uname -m)"
 if [[ ${1:-} = --run ]]; then

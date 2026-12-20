@@ -1,4 +1,23 @@
+# Build output
 build/
+*.apk
+*.idsig
+*.dex
+*.class
+*.jar
+
+# IDE / local config
+.idea/
 *.iml
 .gradle/
 local.properties
+
+# Signing material
+*.p12
+*.jks
+*.keystore
+
+# OS / logs
+.DS_Store
+Thumbs.db
+*.log
