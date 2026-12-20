@@ -82,11 +82,13 @@ public class StatsScreen {
             LinearLayout.LayoutParams hrp = Ui.matchWrap();
             hrp.topMargin = Ui.dp(host, 14);
             left.addView(buildHabitsCard(), hrp);
+            Motion.staggerEntrance(left);
 
             right.addView(buildChartCard(), Ui.matchWrap());
             LinearLayout.LayoutParams brp = Ui.matchWrap();
             brp.topMargin = Ui.dp(host, 14);
             right.addView(buildBooksCard(), brp);
+            Motion.staggerEntrance(right);
         } else {
             content.addView(buildGoalCard(), Ui.matchWrap());
             LinearLayout.LayoutParams srp = Ui.matchWrap();
@@ -101,6 +103,7 @@ public class StatsScreen {
             LinearLayout.LayoutParams hrp = Ui.matchWrap();
             hrp.topMargin = Ui.dp(host, 14);
             content.addView(buildHabitsCard(), hrp);
+            Motion.staggerEntrance(content);
         }
 
         root.addView(page);
@@ -142,9 +145,10 @@ public class StatsScreen {
         RingProgressView ring = new RingProgressView(host);
         ring.setColors(Theme.alpha(p.onPrimaryContainer, 0.16f), p.primary,
                 p.onPrimaryContainer, Theme.alpha(p.onPrimaryContainer, 0.72f));
-        ring.setData(progress, percent + "%", "今日目标");
-        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(Ui.dp(host, 126), Ui.dp(host, 126));
-        rlp.setMarginEnd(Ui.dp(host, 18));
+        ring.setDataAnimated(progress, percent, "今日目标", 160L);
+        int ringSize = twoPane ? 126 : 112;
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(Ui.dp(host, ringSize), Ui.dp(host, ringSize));
+        rlp.setMarginEnd(Ui.dp(host, twoPane ? 18 : 14));
         row.addView(ring, rlp);
 
         LinearLayout info = Ui.column(host);
@@ -159,40 +163,57 @@ public class StatsScreen {
         valueRow.setGravity(Gravity.BOTTOM);
         LinearLayout.LayoutParams vrlp = Ui.wrapWrap();
         vrlp.topMargin = Ui.dp(host, 4);
-        TextView big = Ui.text(host, Ui.formatNumber(today), 31, p.onPrimaryContainer, 700);
-        TextView total = Ui.text(host, " / " + Ui.formatNumber(goal) + " 字", 13,
+        CountUpTextView big = new CountUpTextView(host);
+        Ui.setFont(big, "sans-serif", 700, twoPane ? 31 : 28, p.onPrimaryContainer);
+        big.setCount(today);
+        TextView unit = Ui.text(host, " 字", 12,
                 Theme.alpha(p.onPrimaryContainer, 0.74f), 600);
-        LinearLayout.LayoutParams tlp = Ui.wrapWrap();
-        tlp.bottomMargin = Ui.dp(host, 5);
+        LinearLayout.LayoutParams ulp = Ui.wrapWrap();
+        ulp.bottomMargin = Ui.dp(host, 4);
         valueRow.addView(big, Ui.wrapWrap());
-        valueRow.addView(total, tlp);
+        valueRow.addView(unit, ulp);
         info.addView(valueRow, vrlp);
 
         String message = today >= goal
-                ? "今日目标已达成，太棒了！"
-                : "还差 " + Ui.formatNumber(goal - today) + " 字，继续加油。";
+                ? "目标 " + Ui.formatNumber(goal) + " 字 · 已达成，太棒了！"
+                : "目标 " + Ui.formatNumber(goal) + " 字 · 还差 "
+                        + Ui.formatNumber(goal - today) + " 字";
         TextView msg = Ui.text(host, message, 12,
                 Theme.alpha(p.onPrimaryContainer, 0.80f), 500);
-        LinearLayout.LayoutParams mlp = Ui.wrapWrap();
+        msg.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams mlp = Ui.matchWrap();
         mlp.topMargin = Ui.dp(host, 2);
         info.addView(msg, mlp);
 
-        LinearLayout chipRow = Ui.row(host);
-        LinearLayout.LayoutParams crlp = Ui.wrapWrap();
-        crlp.topMargin = Ui.dp(host, 10);
-        TextView doneChip = Widgets.chip(host, "已完成 " + percent + "%",
-                Theme.alpha(p.onPrimaryContainer, 0.12f), p.onPrimaryContainer);
-        chipRow.addView(doneChip);
         TextView adjust = Ui.text(host, "调整目标", 12, p.onPrimaryContainer, 700);
+        adjust.setSingleLine(true);
         adjust.setPadding(Ui.dp(host, 10), Ui.dp(host, 5), Ui.dp(host, 10), Ui.dp(host, 5));
         adjust.setBackground(Ui.selectable(Color.TRANSPARENT, Ui.dp(host, 999),
                 Theme.alpha(p.onPrimaryContainer, 0.12f)));
         adjust.setClickable(true);
         adjust.setOnClickListener(v -> host.showTab(MainActivity.TAB_SETTINGS));
-        LinearLayout.LayoutParams alrp = Ui.wrapWrap();
-        alrp.setMarginStart(Ui.dp(host, 6));
-        chipRow.addView(adjust, alrp);
-        info.addView(chipRow, crlp);
+
+        if (twoPane) {
+            LinearLayout chipRow = Ui.row(host);
+            LinearLayout.LayoutParams crlp = Ui.wrapWrap();
+            crlp.topMargin = Ui.dp(host, 10);
+            TextView doneChip = Widgets.chip(host, "已完成 " + percent + "%",
+                    Theme.alpha(p.onPrimaryContainer, 0.12f), p.onPrimaryContainer);
+            chipRow.addView(doneChip);
+            LinearLayout.LayoutParams alrp = Ui.wrapWrap();
+            alrp.setMarginStart(Ui.dp(host, 6));
+            chipRow.addView(adjust, alrp);
+            info.addView(chipRow, crlp);
+        } else {
+            TextView doneChip = Widgets.chip(host, "已完成 " + percent + "%",
+                    Theme.alpha(p.onPrimaryContainer, 0.12f), p.onPrimaryContainer);
+            LinearLayout.LayoutParams dclp = Ui.wrapWrap();
+            dclp.topMargin = Ui.dp(host, 10);
+            info.addView(doneChip, dclp);
+            LinearLayout.LayoutParams alrp = Ui.wrapWrap();
+            alrp.topMargin = Ui.dp(host, 4);
+            info.addView(adjust, alrp);
+        }
 
         card.addView(row, Ui.matchWrap());
         return card;
@@ -207,11 +228,11 @@ public class StatsScreen {
         int streak = store.getStreak();
 
         LinearLayout c1 = miniStat(R.drawable.ic_menu_book, p.primaryContainer, p.onPrimaryContainer,
-                "总字数", Ui.formatNumber(totalWords), "字");
+                "总字数", totalWords, "字");
         LinearLayout c2 = miniStat(R.drawable.ic_description, p.tertiaryContainer, p.onTertiaryContainer,
-                "章节总数", String.valueOf(totalChapters), "章");
+                "章节总数", totalChapters, "章");
         LinearLayout c3 = miniStat(R.drawable.ic_flame, p.secondaryContainer, p.secondary,
-                "连续创作", String.valueOf(streak), "天");
+                "连续创作", streak, "天");
 
         LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -228,11 +249,15 @@ public class StatsScreen {
     }
 
     private LinearLayout miniStat(int iconRes, int iconBg, int iconTint,
-                                  String label, String value, String unit) {
+                                  String label, int value, String unit) {
+        // At 320dp the three-up row is very tight: stack the unit under the
+        // number so long values like "2,211 字" never wrap or clip.
+        boolean compact = Ui.screenWidthDp(host) < 360;
         LinearLayout card = Ui.column(host);
         card.setBackground(Ui.roundedStroke(p.surfaceLow,
                 Theme.alpha(p.outlineVariant, 0.55f), Ui.dp(host, 1), Ui.dp(host, 20)));
-        card.setPadding(Ui.dp(host, 13), Ui.dp(host, 13), Ui.dp(host, 13), Ui.dp(host, 13));
+        card.setPadding(Ui.dp(host, compact ? 10 : 13), Ui.dp(host, 13),
+                Ui.dp(host, compact ? 10 : 13), Ui.dp(host, 13));
         card.setClipToOutline(true);
 
         FrameLayout circle = new FrameLayout(host);
@@ -246,18 +271,30 @@ public class StatsScreen {
         llp.topMargin = Ui.dp(host, 9);
         card.addView(labelView, llp);
 
-        LinearLayout valueRow = Ui.row(host);
-        valueRow.setGravity(Gravity.BOTTOM);
-        LinearLayout.LayoutParams vrlp = Ui.wrapWrap();
-        vrlp.topMargin = Ui.dp(host, 3);
-        TextView valueView = Ui.text(host, value, 19, p.onSurface, 700);
-        valueView.setSingleLine(true);
-        TextView unitView = Ui.text(host, " " + unit, 11, p.onSurfaceVariant, 600);
-        LinearLayout.LayoutParams ulp = Ui.wrapWrap();
-        ulp.bottomMargin = Ui.dp(host, 3);
-        valueRow.addView(valueView, Ui.wrapWrap());
-        valueRow.addView(unitView, ulp);
-        card.addView(valueRow, vrlp);
+        CountUpTextView valueView = new CountUpTextView(host);
+        Ui.setFont(valueView, "sans-serif", 700, compact ? 18 : 19, p.onSurface);
+        valueView.setCount(value);
+
+        if (compact) {
+            LinearLayout.LayoutParams vlp = Ui.wrapWrap();
+            vlp.topMargin = Ui.dp(host, 2);
+            card.addView(valueView, vlp);
+            TextView unitView = Ui.text(host, unit, 11, p.onSurfaceVariant, 600);
+            LinearLayout.LayoutParams ulp = Ui.wrapWrap();
+            ulp.topMargin = Ui.dp(host, 1);
+            card.addView(unitView, ulp);
+        } else {
+            LinearLayout valueRow = Ui.row(host);
+            valueRow.setGravity(Gravity.BOTTOM);
+            LinearLayout.LayoutParams vrlp = Ui.wrapWrap();
+            vrlp.topMargin = Ui.dp(host, 3);
+            TextView unitView = Ui.text(host, " " + unit, 11, p.onSurfaceVariant, 600);
+            LinearLayout.LayoutParams ulp = Ui.wrapWrap();
+            ulp.bottomMargin = Ui.dp(host, 3);
+            valueRow.addView(valueView, Ui.wrapWrap());
+            valueRow.addView(unitView, ulp);
+            card.addView(valueRow, vrlp);
+        }
         return card;
     }
 
@@ -287,8 +324,8 @@ public class StatsScreen {
         }
 
         BarChartView chart = new BarChartView(host);
-        chart.setData(values, labels, 6, p.primaryContainer, p.primary,
-                p.outlineVariant, p.onSurface, p.onSurfaceVariant);
+        chart.setDataAnimated(values, labels, 6, p.primaryContainer, p.primary,
+                p.outlineVariant, p.onSurface, p.onSurfaceVariant, 240L);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 190));
         clp.topMargin = Ui.dp(host, 10);
@@ -333,11 +370,12 @@ public class StatsScreen {
             row.setBackground(Ui.selectable(Color.TRANSPARENT, Ui.dp(host, 16), p.ripple));
             row.setClickable(true);
             row.setFocusable(true);
-            row.setOnClickListener(v -> host.openBook(b.id));
 
             CoverView cover = new CoverView(host);
             cover.setCornerRadiusDp(6);
             cover.setBook(b.displayTitle(), b.genre, b.coverStyle);
+            cover.setTag(R.id.mojian_cover_book_id, b.id);
+            row.setOnClickListener(v -> host.openBook(b.id, cover));
             LinearLayout.LayoutParams cvlp = new LinearLayout.LayoutParams(
                     Ui.dp(host, 32), Ui.dp(host, 44));
             cvlp.setMarginEnd(Ui.dp(host, 11));
@@ -362,7 +400,7 @@ public class StatsScreen {
 
             LinearProgressView bar = new LinearProgressView(host);
             bar.setColors(p.surfaceHighest, p.primary);
-            bar.setProgress((float) b.wordCount() / maxWords);
+            bar.setProgressAnimated((float) b.wordCount() / maxWords, 320L + i * 70L);
             LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 6));
             blp.topMargin = Ui.dp(host, 6);
@@ -411,8 +449,8 @@ public class StatsScreen {
         row1.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams r1lp = Ui.matchWrap();
         r1lp.topMargin = Ui.dp(host, 12);
-        LinearLayout m1 = insight("近 7 天日均", Ui.formatNumber(avg) + " 字");
-        LinearLayout m2 = insight("本周最高", Ui.formatNumber(best) + " 字");
+        LinearLayout m1 = insight("近 7 天日均", avg, " 字");
+        LinearLayout m2 = insight("本周最高", best, " 字");
         LinearLayout.LayoutParams l1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         LinearLayout.LayoutParams l2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         l2.setMarginStart(Ui.dp(host, 10));
@@ -424,8 +462,8 @@ public class StatsScreen {
         row2.setGravity(Gravity.TOP);
         LinearLayout.LayoutParams r2lp = Ui.matchWrap();
         r2lp.topMargin = Ui.dp(host, 10);
-        LinearLayout m3 = insight("本周创作天数", activeDays + " 天");
-        LinearLayout m4 = insight("当前连续创作", streak + " 天");
+        LinearLayout m3 = insight("本周创作天数", activeDays, " 天");
+        LinearLayout m4 = insight("当前连续创作", streak, " 天");
         LinearLayout.LayoutParams l3 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         LinearLayout.LayoutParams l4 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         l4.setMarginStart(Ui.dp(host, 10));
@@ -435,15 +473,24 @@ public class StatsScreen {
         return card;
     }
 
-    private LinearLayout insight(String label, String value) {
+    private LinearLayout insight(String label, int value, String unit) {
         LinearLayout box = Ui.column(host);
         box.setBackground(Ui.rounded(p.surfaceContainer, Ui.dp(host, 16)));
         box.setPadding(Ui.dp(host, 13), Ui.dp(host, 11), Ui.dp(host, 13), Ui.dp(host, 11));
         box.addView(Ui.text(host, label, 11, p.onSurfaceVariant, 600));
-        TextView v = Ui.text(host, value, 17, p.onSurface, 700);
+        LinearLayout valueRow = Ui.row(host);
+        valueRow.setGravity(Gravity.BOTTOM);
+        CountUpTextView v = new CountUpTextView(host);
+        Ui.setFont(v, "sans-serif", 700, 17, p.onSurface);
+        v.setCount(value);
+        TextView u = Ui.text(host, unit, 11, p.onSurfaceVariant, 600);
+        LinearLayout.LayoutParams ulp = Ui.wrapWrap();
+        ulp.bottomMargin = Ui.dp(host, 2);
+        valueRow.addView(v, Ui.wrapWrap());
+        valueRow.addView(u, ulp);
         LinearLayout.LayoutParams vlp = Ui.wrapWrap();
         vlp.topMargin = Ui.dp(host, 4);
-        box.addView(v, vlp);
+        box.addView(valueRow, vlp);
         return box;
     }
 }

@@ -1,5 +1,6 @@
 package com.mojian.writer.ui;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -21,6 +22,10 @@ public class BarChartView extends View {
     private int trackColor = 0xFFE2DCD1;
     private int textColor = 0xFF414943;
     private int mutedColor = 0xFF717972;
+    private ValueAnimator animator;
+    private float growth = 1f;
+    private static final long GROW_DURATION_MS = 620L;
+    private static final long GROW_STAGGER_MS = 55L;
 
     public BarChartView(Context context) {
         super(context);
@@ -36,6 +41,7 @@ public class BarChartView extends View {
     public void setData(float[] values, String[] labels, int highlightIndex,
                         int barColor, int highlightColor, int trackColor,
                         int textColor, int mutedColor) {
+        cancelAnimator();
         this.values = values == null ? new float[0] : values;
         this.labels = labels == null ? new String[0] : labels;
         this.highlightIndex = highlightIndex;
@@ -44,7 +50,55 @@ public class BarChartView extends View {
         this.trackColor = trackColor;
         this.textColor = textColor;
         this.mutedColor = mutedColor;
+        growth = 1f;
         invalidate();
+    }
+
+    /**
+     * Bars grow from the baseline one after another (left to right), each with
+     * its own emphasized-decelerate curve; value labels fade in as bars arrive.
+     */
+    public void setDataAnimated(float[] values, String[] labels, int highlightIndex,
+                                int barColor, int highlightColor, int trackColor,
+                                int textColor, int mutedColor, long startDelayMs) {
+        setData(values, labels, highlightIndex, barColor, highlightColor,
+                trackColor, textColor, mutedColor);
+        if (Motion.reduced(getContext()) || this.values.length == 0) return;
+        growth = 0f;
+        long total = GROW_DURATION_MS + GROW_STAGGER_MS * (this.values.length - 1);
+        animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setStartDelay(startDelayMs);
+        animator.setDuration(total);
+        animator.setInterpolator(new android.view.animation.LinearInterpolator());
+        animator.addUpdateListener(a -> {
+            growth = (float) a.getAnimatedValue();
+            invalidate();
+        });
+        animator.start();
+        invalidate();
+    }
+
+    private float barGrowth(int index) {
+        if (animator == null) return 1f;
+        long elapsed = (long) (growth * (GROW_DURATION_MS + GROW_STAGGER_MS * (values.length - 1)));
+        long local = elapsed - index * GROW_STAGGER_MS;
+        if (local <= 0) return 0f;
+        float t = Math.min(1f, local / (float) GROW_DURATION_MS);
+        return Motion.EMPHASIZED_DECELERATE.getInterpolation(t);
+    }
+
+    private void cancelAnimator() {
+        if (animator != null) {
+            animator.cancel();
+            animator = null;
+        }
+        growth = 1f;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        cancelAnimator();
+        super.onDetachedFromWindow();
     }
 
     @Override
@@ -113,21 +167,32 @@ public class BarChartView extends View {
             float cx = left + slot * i + slot / 2f;
             float value = values[i];
             float ratio = scaleMax <= 0f ? 0f : value / scaleMax;
-            float barH = Math.max(Ui.dp(c, 4), ratio * plotH);
+            float g = barGrowth(i);
+            float barH = Math.max(Ui.dp(c, 4), ratio * plotH) * g;
+            if (value <= 0f) barH = Ui.dp(c, 4);
             float y = bottom - barH;
             float l = cx - barW / 2f;
             float r = cx + barW / 2f;
 
             barPaint.setColor(value <= 0f ? Theme.alpha(trackColor, 0.7f)
                     : (i == highlightIndex ? highlightColor : barColor));
-            canvas.drawRoundRect(l, y, r, bottom, radius, radius, barPaint);
+            // Keep corner radius within the current bar height so growing bars
+            // don't pop to a fixed stub on the first frame.
+            float rr = Math.min(radius, barH / 2f);
+            canvas.drawRoundRect(l, y, r, bottom, rr, rr, barPaint);
             // Flatten the bottom corners so the bar sits cleanly on the baseline.
-            canvas.drawRect(l, bottom - radius, r, bottom, barPaint);
+            if (barH > rr) {
+                canvas.drawRect(l, bottom - rr, r, bottom, barPaint);
+            }
 
-            if (value > 0f) {
-                textPaint.setColor(i == highlightIndex ? textColor : mutedColor);
+            if (value > 0f && g > 0.55f) {
+                int alpha = Math.round(255 * Math.min(1f, (g - 0.55f) / 0.45f));
+                int color = i == highlightIndex ? textColor : mutedColor;
+                textPaint.setColor(Theme.alpha(color, alpha / 255f));
                 textPaint.setTypeface(Ui.typeface("sans-serif", i == highlightIndex ? 700 : 500));
-                canvas.drawText(String.valueOf(Math.round(value)), cx, y - Ui.dp(c, 6), textPaint);
+                textPaint.setTextAlign(Paint.Align.CENTER);
+                float finalY = bottom - Math.max(Ui.dp(c, 4), ratio * plotH);
+                canvas.drawText(String.valueOf(Math.round(value)), cx, finalY - Ui.dp(c, 6), textPaint);
             }
 
             if (i < labels.length) {
@@ -136,5 +201,7 @@ public class BarChartView extends View {
                 canvas.drawText(labels[i], cx, h - Ui.dp(c, 9), labelPaint);
             }
         }
+        // Restore the y-axis label alignment for the next draw pass.
+        textPaint.setTextAlign(Paint.Align.RIGHT);
     }
 }

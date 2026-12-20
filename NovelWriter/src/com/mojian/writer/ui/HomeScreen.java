@@ -100,13 +100,18 @@ public class HomeScreen {
             LinearLayout.LayoutParams tip = Ui.matchWrap();
             tip.topMargin = Ui.dp(host, 14);
             left.addView(buildReminderCard(), tip);
+            Motion.staggerEntrance(left);
 
             right.addView(buildShelfSection(), Ui.matchWrap());
         } else {
-            content.addView(buildContinueCard(), Ui.matchWrap());
+            View continueCard = buildContinueCard();
+            content.addView(continueCard, Ui.matchWrap());
             LinearLayout.LayoutParams srp = Ui.matchWrap();
             srp.topMargin = Ui.dp(host, 14);
-            content.addView(buildStatsRow(), srp);
+            View statsRow = buildStatsRow();
+            content.addView(statsRow, srp);
+            Motion.enter(continueCard);
+            Motion.enter(statsRow);
             LinearLayout.LayoutParams sec = Ui.matchWrap();
             sec.topMargin = Ui.dp(host, 22);
             content.addView(buildShelfSection(), sec);
@@ -205,7 +210,6 @@ public class HomeScreen {
                 CoverView.coverEnd(currentBook.coverStyle), Ui.dp(host, 28));
         card.setBackground(Ui.ripple(bg, Theme.alpha(Color.WHITE, 0.10f)));
         card.setClickable(true);
-        card.setOnClickListener(v -> host.openBook(currentBook.id));
 
         LinearLayout row = Ui.row(host);
         row.setGravity(Gravity.TOP);
@@ -213,6 +217,8 @@ public class HomeScreen {
         CoverView cover = new CoverView(host);
         cover.setCornerRadiusDp(12);
         cover.setBook(currentBook.displayTitle(), currentBook.genre, currentBook.coverStyle);
+        cover.setTag(R.id.mojian_cover_book_id, currentBook.id);
+        card.setOnClickListener(v -> host.openBook(currentBook.id, cover));
         LinearLayout.LayoutParams cvlp = new LinearLayout.LayoutParams(Ui.dp(host, 60), Ui.dp(host, 84));
         cvlp.setMarginEnd(Ui.dp(host, 16));
         row.addView(cover, cvlp);
@@ -312,7 +318,9 @@ public class HomeScreen {
         numA.setGravity(Gravity.BOTTOM);
         LinearLayout.LayoutParams nalp = Ui.wrapWrap();
         nalp.topMargin = Ui.dp(host, 6);
-        TextView bigA = Ui.text(host, Ui.formatNumber(today), 25, p.onSurface, 700);
+        CountUpTextView bigA = new CountUpTextView(host);
+        Ui.setFont(bigA, "sans-serif", 700, 25, p.onSurface);
+        bigA.setCount(today);
         TextView unitA = Ui.text(host, " 字", 12, p.onSurfaceVariant, 600);
         LinearLayout.LayoutParams ualp = Ui.wrapWrap();
         ualp.bottomMargin = Ui.dp(host, 4);
@@ -322,7 +330,7 @@ public class HomeScreen {
 
         LinearProgressView bar = new LinearProgressView(host);
         bar.setColors(p.surfaceHigh, p.primary);
-        bar.setProgress((float) today / goal);
+        bar.setProgressAnimated((float) today / goal, 120L);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 7));
         blp.topMargin = Ui.dp(host, 10);
@@ -355,7 +363,9 @@ public class HomeScreen {
         numB.setGravity(Gravity.BOTTOM);
         LinearLayout.LayoutParams nblp = Ui.wrapWrap();
         nblp.topMargin = Ui.dp(host, 5);
-        TextView bigB = Ui.text(host, String.valueOf(streak), 25, p.onSurface, 700);
+        CountUpTextView bigB = new CountUpTextView(host);
+        Ui.setFont(bigB, "sans-serif", 700, 25, p.onSurface);
+        bigB.setCount(streak);
         TextView unitB = Ui.text(host, " 天", 12, p.onSurfaceVariant, 600);
         LinearLayout.LayoutParams ublp = Ui.wrapWrap();
         ublp.bottomMargin = Ui.dp(host, 4);
@@ -473,6 +483,8 @@ public class HomeScreen {
         return section;
     }
 
+    private boolean shelfRendered;
+
     private void renderBooks() {
         if (shelfContainer == null) return;
         shelfContainer.removeAllViews();
@@ -530,6 +542,10 @@ public class HomeScreen {
                 shelfContainer.addView(buildBookCard(filtered.get(i), false), lp);
             }
         }
+        if (!shelfRendered) {
+            shelfRendered = true;
+            Motion.staggerEntrance(shelfContainer);
+        }
     }
 
     private boolean matches(Book b, String q) {
@@ -554,7 +570,6 @@ public class HomeScreen {
         card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);
-        card.setOnClickListener(v -> host.openBook(book.id));
         if (gridMode) {
             card.setLayoutParams(new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 130)));
@@ -563,9 +578,11 @@ public class HomeScreen {
         CoverView cover = new CoverView(host);
         cover.setCornerRadiusDp(9);
         cover.setBook(book.displayTitle(), book.genre, book.coverStyle);
+        cover.setTag(R.id.mojian_cover_book_id, book.id);
         LinearLayout.LayoutParams cvlp = new LinearLayout.LayoutParams(Ui.dp(host, 58), Ui.dp(host, 82));
         cvlp.setMarginEnd(Ui.dp(host, 13));
         card.addView(cover, cvlp);
+        card.setOnClickListener(v -> host.openBook(book.id, cover));
 
         LinearLayout info = Ui.column(host);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(

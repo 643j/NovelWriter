@@ -1,5 +1,6 @@
 package com.mojian.writer.ui;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -11,6 +12,7 @@ public class LinearProgressView extends View {
     private float progress;
     private int trackColor = 0xFFE2DCD1;
     private int barColor = 0xFF2F6653;
+    private ValueAnimator animator;
 
     public LinearProgressView(Context context) {
         super(context);
@@ -23,8 +25,41 @@ public class LinearProgressView extends View {
     }
 
     public void setProgress(float progress) {
+        cancelAnimator();
         this.progress = Math.max(0f, Math.min(1f, progress));
         invalidate();
+    }
+
+    /** Grows the bar from empty to the target with a short start delay. */
+    public void setProgressAnimated(float target, long startDelayMs) {
+        float clamped = Math.max(0f, Math.min(1f, target));
+        if (Motion.reduced(getContext()) || clamped <= 0f) {
+            setProgress(clamped);
+            return;
+        }
+        cancelAnimator();
+        animator = ValueAnimator.ofFloat(0f, clamped);
+        animator.setStartDelay(startDelayMs);
+        animator.setDuration(700L);
+        animator.setInterpolator(Motion.EMPHASIZED_DECELERATE);
+        animator.addUpdateListener(a -> {
+            progress = (float) a.getAnimatedValue();
+            invalidate();
+        });
+        animator.start();
+    }
+
+    private void cancelAnimator() {
+        if (animator != null) {
+            animator.cancel();
+            animator = null;
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        cancelAnimator();
+        super.onDetachedFromWindow();
     }
 
     @Override

@@ -141,7 +141,9 @@ public final class Ui {
         tv.setText(value);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
         tv.setTextColor(color);
-        tv.setIncludeFontPadding(false);
+        // Leave the platform default font padding on: some device fonts draw
+        // digits taller than the em box, and forcing padding off shaves their
+        // tops. Inputs/body text opt out explicitly where tight leading is wanted.
         setFont(tv, "sans-serif", weight);
         return tv;
     }

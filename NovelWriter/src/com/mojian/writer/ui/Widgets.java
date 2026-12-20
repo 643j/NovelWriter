@@ -136,6 +136,25 @@ public final class Widgets {
         return b;
     }
 
+    /** Tightens a pill button's horizontal padding and label size for narrow layouts. */
+    public static void compactPill(LinearLayout pill, float labelSp) {
+        if (pill == null) return;
+        Context c = pill.getContext();
+        pill.setPadding(Ui.dp(c, 10), 0, Ui.dp(c, 12), 0);
+        for (int i = 0; i < pill.getChildCount(); i++) {
+            View child = pill.getChildAt(i);
+            if (child instanceof TextView) {
+                ((TextView) child).setTextSize(TypedValue.COMPLEX_UNIT_SP, labelSp);
+            } else if (child instanceof ImageView) {
+                ViewGroup.LayoutParams raw = child.getLayoutParams();
+                if (raw instanceof LinearLayout.LayoutParams) {
+                    ((LinearLayout.LayoutParams) raw).setMarginEnd(Ui.dp(c, 5));
+                    child.setLayoutParams(raw);
+                }
+            }
+        }
+    }
+
     public static LinearLayout buttonFilled(Context c, Theme.Palette p, String label, int iconRes) {
         return pill(c, label, iconRes,
                 Ui.selectable(p.primary, Ui.dp(c, 999), Theme.alpha(p.onPrimary, 0.22f)),

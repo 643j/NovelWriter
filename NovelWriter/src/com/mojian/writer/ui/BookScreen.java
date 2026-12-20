@@ -26,6 +26,7 @@ public class BookScreen {
     private final Theme.Palette p;
     private final String bookId;
     private final boolean twoPane;
+    private CoverView sharedCover;
 
     public BookScreen(MainActivity host, String bookId) {
         this.host = host;
@@ -96,8 +97,10 @@ public class BookScreen {
             right.addView(buildChapterHeader(book, true), Ui.matchWrap());
             LinearLayout.LayoutParams chlp = Ui.matchWrap();
             chlp.topMargin = Ui.dp(host, 12);
-            right.addView(buildChapterList(book), chlp);
+            LinearLayout chapterList = buildChapterList(book);
+            right.addView(chapterList, chlp);
             content.addView(columns, Ui.matchWrap());
+            Motion.staggerEntrance(chapterList);
         } else {
             content.addView(buildBookInfoCard(book, false), Ui.matchWrap());
             LinearLayout.LayoutParams hlp = Ui.matchWrap();
@@ -105,7 +108,9 @@ public class BookScreen {
             content.addView(buildChapterHeader(book, false), hlp);
             LinearLayout.LayoutParams chlp = Ui.matchWrap();
             chlp.topMargin = Ui.dp(host, 10);
-            content.addView(buildChapterList(book), chlp);
+            LinearLayout chapterList = buildChapterList(book);
+            content.addView(chapterList, chlp);
+            Motion.staggerEntrance(chapterList);
         }
 
         root.addView(page);
@@ -118,6 +123,15 @@ public class BookScreen {
         flp.setMargins(0, 0, Ui.dp(host, 24), Ui.dp(host, 22));
         root.addView(fab, flp);
         return root;
+    }
+
+    /** The header cover used as the shared-element destination. */
+    public CoverView sharedCoverView() {
+        return sharedCover;
+    }
+
+    public void hideSharedCover() {
+        if (sharedCover != null) sharedCover.setAlpha(0f);
     }
 
     private View buildTopBar(Book book) {
@@ -163,6 +177,8 @@ public class BookScreen {
         CoverView cover = new CoverView(host);
         cover.setCornerRadiusDp(14);
         cover.setBook(book.displayTitle(), book.genre, book.coverStyle);
+        cover.setTag(R.id.mojian_cover_book_id, book.id);
+        sharedCover = cover;
         int cw = wide ? 118 : 86;
         int ch = wide ? 166 : 122;
         LinearLayout.LayoutParams cvlp = new LinearLayout.LayoutParams(Ui.dp(host, cw), Ui.dp(host, ch));
@@ -226,6 +242,12 @@ public class BookScreen {
         write.setOnClickListener(v -> continueWriting(book));
         LinearLayout add = Widgets.buttonTonal(host, p, "新建章节", R.drawable.ic_add);
         add.setOnClickListener(v -> addChapter(book));
+        if (!twoPane) {
+            // Two equal-width pills on a narrow phone: tighten padding and
+            // label size so the four-character labels never clip.
+            Widgets.compactPill(write, 13f);
+            Widgets.compactPill(add, 13f);
+        }
         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
@@ -282,7 +304,7 @@ public class BookScreen {
         return row;
     }
 
-    private View buildChapterList(Book book) {
+    private LinearLayout buildChapterList(Book book) {
         LinearLayout list = Ui.column(host);
         if (book.chapters.isEmpty()) {
             list.addView(Widgets.emptyState(host, p, R.drawable.ic_edit,

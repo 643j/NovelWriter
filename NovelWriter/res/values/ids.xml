@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tag key: associates a generated CoverView with its book for shared-element transitions. -->
+    <item name="mojian_cover_book_id" type="id" />
+</resources>

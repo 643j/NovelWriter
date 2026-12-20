@@ -1,5 +1,6 @@
 package com.mojian.writer.ui;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -19,6 +20,12 @@ public class RingProgressView extends View {
     private int labelColor = 0x99002117;
     private String centerText = "0%";
     private String labelText = "今日";
+    private ValueAnimator animator;
+    private float animatedProgress;
+    private int animatedPercent;
+    private boolean animating;
+    private long animDeadline;
+    private int animTargetPercent;
 
     public RingProgressView(Context context) {
         super(context);
@@ -34,10 +41,69 @@ public class RingProgressView extends View {
     }
 
     public void setData(float progress, String centerText, String labelText) {
+        cancelAnimator();
         this.progress = Math.max(0f, Math.min(1f, progress));
         if (centerText != null) this.centerText = centerText;
         if (labelText != null) this.labelText = labelText;
         invalidate();
+    }
+
+    /**
+     * Sweeps the arc from zero to the target while the centre percentage rolls
+     * up in sync — the stats page's signature entrance.
+     */
+    public void setDataAnimated(float progress, int percent, String labelText, long startDelayMs) {
+        float target = Math.max(0f, Math.min(1f, progress));
+        if (Motion.reduced(getContext()) || target <= 0f) {
+            setData(target, percent + "%", labelText);
+            return;
+        }
+        cancelAnimator();
+        this.progress = target;
+        this.centerText = percent + "%";
+        if (labelText != null) this.labelText = labelText;
+        animating = true;
+        animatedProgress = 0f;
+        animatedPercent = 0;
+        animTargetPercent = percent;
+        animDeadline = android.os.SystemClock.uptimeMillis() + startDelayMs + 900L + 350L;
+        animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setStartDelay(startDelayMs);
+        animator.setDuration(900L);
+        animator.setInterpolator(Motion.EMPHASIZED_DECELERATE);
+        final int targetPercent = percent;
+        animator.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            animatedProgress = target * t;
+            animatedPercent = Math.round(targetPercent * t);
+            invalidate();
+        });
+        animator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                animating = false;
+                animatedProgress = target;
+                animatedPercent = targetPercent;
+                invalidate();
+            }
+        });
+        animator.start();
+        invalidate();
+    }
+
+
+    private void cancelAnimator() {
+        if (animator != null) {
+            animator.cancel();
+            animator = null;
+        }
+        animating = false;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        cancelAnimator();
+        super.onDetachedFromWindow();
     }
 
     public void setColors(int track, int progress, int text, int label) {
@@ -71,17 +137,27 @@ public class RingProgressView extends View {
         float cy = h / 2f;
         rect.set(cx - r, cy - r, cx + r, cy + r);
 
+        // Safety net: if the animator never delivered frames (e.g. the view
+        // was detached mid-flight), snap to the final state instead of 0%.
+        if (animating && android.os.SystemClock.uptimeMillis() > animDeadline) {
+            animating = false;
+            animatedProgress = progress;
+            animatedPercent = animTargetPercent;
+        }
+        float shownProgress = animating ? animatedProgress : progress;
+        String shownText = animating ? animatedPercent + "%" : centerText;
+
         arcPaint.setColor(trackColor);
         canvas.drawArc(rect, -90f, 360f, false, arcPaint);
-        if (progress > 0f) {
+        if (shownProgress > 0f) {
             arcPaint.setColor(progressColor);
-            canvas.drawArc(rect, -90f, 360f * progress, false, arcPaint);
+            canvas.drawArc(rect, -90f, 360f * shownProgress, false, arcPaint);
         }
 
         textPaint.setColor(textColor);
         Paint.FontMetrics tm = textPaint.getFontMetrics();
         float textBaseline = cy - (tm.ascent + tm.descent) / 2f - Ui.dp(getContext(), 3);
-        canvas.drawText(centerText, cx, textBaseline, textPaint);
+        canvas.drawText(shownText, cx, textBaseline, textPaint);
 
         labelPaint.setColor(labelColor);
         canvas.drawText(labelText, cx, cy + Ui.dp(getContext(), 19), labelPaint);

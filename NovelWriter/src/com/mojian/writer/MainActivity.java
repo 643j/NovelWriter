@@ -5,11 +5,13 @@ import android.app.Dialog;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.animation.DecelerateInterpolator;
@@ -22,10 +24,12 @@ import com.mojian.writer.data.Store;
 import com.mojian.writer.model.Book;
 import com.mojian.writer.model.Chapter;
 import com.mojian.writer.ui.BookScreen;
+import com.mojian.writer.ui.CoverView;
 import com.mojian.writer.ui.EditorScreen;
 import com.mojian.writer.ui.HomeScreen;
 import com.mojian.writer.ui.SettingsScreen;
 import com.mojian.writer.ui.StatsScreen;
+import com.mojian.writer.ui.Motion;
 import com.mojian.writer.ui.Theme;
 import com.mojian.writer.ui.Ui;
 import com.mojian.writer.ui.Widgets;
@@ -52,6 +56,10 @@ public class MainActivity extends Activity {
     private static final long THEME_PILL_LEAD_MS = 150L;
     private static final long THEME_FADE_MS = 300L;
 
+    /** Shared-element cover flight duration. */
+    private static final long COVER_FLIGHT_MS = 340L;
+    private static final long COVER_RETURN_FLIGHT_MS = 300L;
+
     private Store store;
     private Theme.Palette p;
     private FrameLayout root;
@@ -67,6 +75,8 @@ public class MainActivity extends Activity {
     private boolean themeTransitionRendering;
 
     private int currentTab = TAB_HOME;
+    private int lastRenderedTab = TAB_HOME;
+    private boolean previousTabScreen;
     private int screen = SCREEN_TABS;
     private String currentBookId;
     private String currentChapterId;
@@ -74,6 +84,19 @@ public class MainActivity extends Activity {
 
     private boolean useRail;
     private boolean twoPane;
+
+    // Shared-element (book cover) transition state.
+    private Bitmap pendingCoverBitmap;
+    private Rect pendingCoverBounds;
+    private String pendingCoverBookId;
+    private boolean coverArrivalArmed;
+    private Bitmap returnCoverBitmap;
+    private Bitmap returnSnapshotBitmap;
+    private Rect returnCoverStartBounds;
+    private String returnCoverBookId;
+    private boolean coverReturnArmed;
+    private View transitionOverlay;
+    private Bitmap transitionBitmap;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -143,6 +166,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         cancelPendingThemeTransition();
         clearThemeOverlay();
+        cancelCoverTransition();
         super.onDestroy();
     }
 
@@ -170,7 +194,15 @@ public class MainActivity extends Activity {
             cancelPendingThemeTransition();
             clearThemeOverlay();
         }
+        if (!coverArrivalArmed) cancelCoverArrival();
+        coverArrivalArmed = false;
+        if (!coverReturnArmed) cancelCoverReturn();
+        View previousContent = previousTabScreen && contentHost != null && contentHost.getChildCount() > 0
+                ? contentHost.getChildAt(0) : null;
         root.removeAllViews();
+        if (previousContent != null && previousContent.getParent() == contentHost) {
+            contentHost.removeView(previousContent);
+        }
         activeSnackbar = null;
         currentEditor = null;
 
@@ -185,6 +217,7 @@ public class MainActivity extends Activity {
             root.addView(editorView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             applySystemBars(currentEditor.getEditorBackground(), currentEditor.getEditorLightBackground());
+            Motion.screenEnter(editorView, 1);
             return;
         }
 
@@ -220,7 +253,16 @@ public class MainActivity extends Activity {
 
         View content;
         if (screen == SCREEN_BOOK) {
-            content = new BookScreen(this, currentBookId).build();
+            BookScreen bookScreen = new BookScreen(this, currentBookId);
+            content = bookScreen.build();
+            if (pendingCoverBitmap != null && pendingCoverBookId != null
+                    && pendingCoverBookId.equals(currentBookId)) {
+                bookScreen.hideSharedCover();
+                arriveSharedCover(bookScreen.sharedCoverView());
+            } else {
+                cancelCoverArrival();
+                Motion.screenEnter(content, 1);
+            }
         } else {
             switch (currentTab) {
                 case TAB_STATS:
@@ -234,8 +276,22 @@ public class MainActivity extends Activity {
                     break;
             }
         }
-        contentHost.addView(content, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        boolean tabSwitch = screen == SCREEN_TABS && previousContent != null
+                && !themeTransitionRendering;
+        if (tabSwitch) {
+            Motion.crossfade(contentHost, previousContent, content,
+                    Integer.compare(currentTab, lastRenderedTab));
+        } else {
+            contentHost.addView(content, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        lastRenderedTab = currentTab;
+        previousTabScreen = screen == SCREEN_TABS;
+        if (coverReturnArmed && returnSnapshotBitmap != null) {
+            showSnapshotOverlay(returnSnapshotBitmap);
+            returnSnapshotBitmap = null;
+        }
         applySystemBars(p.background, !p.dark);
     }
 
@@ -257,7 +313,7 @@ public class MainActivity extends Activity {
 
         rail.addView(Ui.spacer(this));
 
-        TextView version = Ui.text(this, "v1.1", 10, p.outline, 600);
+        TextView version = Ui.text(this, "v1.2", 10, p.outline, 600);
         rail.addView(version);
         return rail;
     }
@@ -356,16 +412,41 @@ public class MainActivity extends Activity {
     }
 
     public void openBook(String bookId) {
+        openBook(bookId, null);
+    }
+
+    /**
+     * Opens the book detail. When {@code coverSource} is given (the tapped
+     * cover), its pixels fly from the card into the detail header as a
+     * shared-element transition.
+     */
+    public void openBook(String bookId, View coverSource) {
         if (store.findBook(bookId) == null) return;
         if (currentEditor != null) {
             currentEditor.saveNow();
             currentEditor = null;
         }
+        prepareCoverFlight(bookId, coverSource);
         if (screen == SCREEN_TABS) bookOriginTab = currentTab;
         screen = SCREEN_BOOK;
         currentBookId = bookId;
         currentChapterId = null;
         render();
+    }
+
+    private void prepareCoverFlight(String bookId, View coverSource) {
+        cancelCoverArrival();
+        if (coverSource == null || Motion.reduced(this)) return;
+        Bitmap bitmap = captureView(coverSource);
+        Rect bounds = viewBoundsInRoot(coverSource);
+        if (bitmap == null || bounds == null) {
+            if (bitmap != null) bitmap.recycle();
+            return;
+        }
+        pendingCoverBitmap = bitmap;
+        pendingCoverBounds = bounds;
+        pendingCoverBookId = bookId;
+        coverArrivalArmed = true;
     }
 
     public void openEditor(String bookId, String chapterId) {
@@ -401,11 +482,107 @@ public class MainActivity extends Activity {
             currentEditor.saveNow();
             currentEditor = null;
         }
+        prepareCoverReturn();
         screen = SCREEN_TABS;
         currentTab = bookOriginTab;
         currentBookId = null;
         currentChapterId = null;
         render();
+        playCoverReturn();
+    }
+
+    /**
+     * Captures the detail header cover plus a snapshot of the outgoing screen
+     * so the cover can fly back to its card on the shelf.
+     */
+    private void prepareCoverReturn() {
+        cancelCoverReturn();
+        if (screen != SCREEN_BOOK || Motion.reduced(this)) return;
+        View cover = findSharedCoverIn(root);
+        if (cover == null) return;
+        Bitmap coverBitmap = captureView(cover);
+        Rect start = viewBoundsInRoot(cover);
+        Bitmap snapshot = captureScreen();
+        if (coverBitmap == null || start == null || snapshot == null) {
+            if (coverBitmap != null) coverBitmap.recycle();
+            if (snapshot != null) snapshot.recycle();
+            return;
+        }
+        returnCoverBitmap = coverBitmap;
+        returnSnapshotBitmap = snapshot;
+        returnCoverStartBounds = start;
+        returnCoverBookId = currentBookId;
+        coverReturnArmed = true;
+    }
+
+    private void playCoverReturn() {
+        coverReturnArmed = false;
+        if (returnCoverBitmap == null || returnCoverBookId == null) {
+            dismissSnapshotOverlay(true);
+            return;
+        }
+        final Bitmap coverBitmap = returnCoverBitmap;
+        final Rect start = returnCoverStartBounds;
+        final String bookId = returnCoverBookId;
+        returnCoverBitmap = null;
+        returnCoverStartBounds = null;
+        returnCoverBookId = null;
+
+        View destination = findCoverForBookIn(root, bookId);
+        Rect end = destination == null ? null : viewBoundsInRoot(destination);
+        boolean destinationVisible = end != null && destination.isShown()
+                && end.bottom > 0 && end.top < root.getHeight()
+                && end.right > 0 && end.left < root.getWidth();
+        if (!destinationVisible) {
+            dismissSnapshotOverlay(true);
+            coverBitmap.recycle();
+            return;
+        }
+        destination.setAlpha(0f);
+        destination.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                destination.getViewTreeObserver().removeOnPreDrawListener(this);
+                Rect end = viewBoundsInRoot(destination);
+                if (end == null) {
+                    destination.setAlpha(1f);
+                    dismissSnapshotOverlay(true);
+                    coverBitmap.recycle();
+                    return true;
+                }
+                ImageView flyer = new ImageView(MainActivity.this);
+                flyer.setImageBitmap(coverBitmap);
+                flyer.setScaleType(ImageView.ScaleType.FIT_XY);
+                flyer.setPivotX(0f);
+                flyer.setPivotY(0f);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(start.width(), start.height());
+                lp.leftMargin = start.left;
+                lp.topMargin = start.top;
+                root.addView(flyer, lp);
+                transitionOverlay = flyer;
+                transitionBitmap = coverBitmap;
+                flyer.animate()
+                        .x(end.left)
+                        .y(end.top)
+                        .scaleX(end.width() / (float) start.width())
+                        .scaleY(end.height() / (float) start.height())
+                        .setDuration(COVER_RETURN_FLIGHT_MS)
+                        .setInterpolator(Motion.EMPHASIZED_DECELERATE)
+                        .withEndAction(() -> {
+                            destination.setAlpha(1f);
+                            if (flyer.getParent() == root) root.removeView(flyer);
+                            if (transitionOverlay == flyer) {
+                                transitionOverlay = null;
+                                transitionBitmap = null;
+                            }
+                            if (!coverBitmap.isRecycled()) coverBitmap.recycle();
+                            dismissSnapshotOverlay(true);
+                        })
+                        .start();
+                return true;
+            }
+        });
+        root.invalidate();
     }
 
     public void showHome() {
@@ -511,6 +688,190 @@ public class MainActivity extends Activity {
             if (!themeSnapshotBitmap.isRecycled()) themeSnapshotBitmap.recycle();
             themeSnapshotBitmap = null;
         }
+    }
+
+    // ------------------------------------------------- Shared element flight
+
+    /** Flies the captured card cover into the detail header cover. */
+    private void arriveSharedCover(final View destination) {
+        coverArrivalArmed = false;
+        final Bitmap bitmap = pendingCoverBitmap;
+        final Rect start = pendingCoverBounds;
+        pendingCoverBitmap = null;
+        pendingCoverBounds = null;
+        pendingCoverBookId = null;
+        if (destination == null || bitmap == null || start == null) {
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+            if (destination != null) destination.setAlpha(1f);
+            return;
+        }
+        destination.setAlpha(0f);
+        destination.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                destination.getViewTreeObserver().removeOnPreDrawListener(this);
+                Rect end = viewBoundsInRoot(destination);
+                if (end == null || start.width() <= 0 || start.height() <= 0) {
+                    destination.setAlpha(1f);
+                    if (!bitmap.isRecycled()) bitmap.recycle();
+                    return true;
+                }
+                final ImageView flyer = new ImageView(MainActivity.this);
+                flyer.setImageBitmap(bitmap);
+                flyer.setScaleType(ImageView.ScaleType.FIT_XY);
+                flyer.setPivotX(0f);
+                flyer.setPivotY(0f);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(start.width(), start.height());
+                lp.leftMargin = start.left;
+                lp.topMargin = start.top;
+                root.addView(flyer, lp);
+                transitionOverlay = flyer;
+                transitionBitmap = bitmap;
+                flyer.animate()
+                        .x(end.left)
+                        .y(end.top)
+                        .scaleX(end.width() / (float) start.width())
+                        .scaleY(end.height() / (float) start.height())
+                        .setDuration(COVER_FLIGHT_MS)
+                        .setInterpolator(Motion.EMPHASIZED_DECELERATE)
+                        .withEndAction(() -> {
+                            destination.setAlpha(1f);
+                            if (flyer.getParent() == root) root.removeView(flyer);
+                            if (transitionOverlay == flyer) {
+                                transitionOverlay = null;
+                                transitionBitmap = null;
+                            }
+                            if (!bitmap.isRecycled()) bitmap.recycle();
+                        })
+                        .start();
+                return true;
+            }
+        });
+        root.invalidate();
+    }
+
+    private void cancelCoverArrival() {
+        coverArrivalArmed = false;
+        if (pendingCoverBitmap != null) {
+            if (!pendingCoverBitmap.isRecycled()) pendingCoverBitmap.recycle();
+            pendingCoverBitmap = null;
+            pendingCoverBounds = null;
+            pendingCoverBookId = null;
+        }
+        if (transitionOverlay != null) {
+            transitionOverlay.animate().cancel();
+            if (transitionOverlay.getParent() == root) root.removeView(transitionOverlay);
+            transitionOverlay = null;
+        }
+        if (transitionBitmap != null) {
+            if (!transitionBitmap.isRecycled()) transitionBitmap.recycle();
+            transitionBitmap = null;
+        }
+    }
+
+    private void cancelCoverReturn() {
+        coverReturnArmed = false;
+        if (returnCoverBitmap != null) {
+            if (!returnCoverBitmap.isRecycled()) returnCoverBitmap.recycle();
+            returnCoverBitmap = null;
+        }
+        if (returnSnapshotBitmap != null) {
+            if (!returnSnapshotBitmap.isRecycled()) returnSnapshotBitmap.recycle();
+            returnSnapshotBitmap = null;
+        }
+        returnCoverStartBounds = null;
+        returnCoverBookId = null;
+    }
+
+    private void cancelCoverTransition() {
+        cancelCoverArrival();
+        cancelCoverReturn();
+    }
+
+    private Bitmap captureView(View v) {
+        if (v == null || v.getWidth() <= 0 || v.getHeight() <= 0) return null;
+        try {
+            Bitmap bitmap = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            v.draw(canvas);
+            return bitmap;
+        } catch (RuntimeException | OutOfMemoryError e) {
+            return null;
+        }
+    }
+
+    private Rect viewBoundsInRoot(View v) {
+        if (root == null || v == null || v.getWidth() <= 0 || v.getHeight() <= 0) return null;
+        int[] rootLoc = new int[2];
+        int[] viewLoc = new int[2];
+        root.getLocationOnScreen(rootLoc);
+        v.getLocationOnScreen(viewLoc);
+        return new Rect(viewLoc[0] - rootLoc[0], viewLoc[1] - rootLoc[1],
+                viewLoc[0] - rootLoc[0] + v.getWidth(), viewLoc[1] - rootLoc[1] + v.getHeight());
+    }
+
+    private View findSharedCoverIn(View node) {
+        if (node instanceof CoverView && node.getAlpha() > 0.5f && node.isShown()) {
+            return node;
+        }
+        if (node instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) node;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = findSharedCoverIn(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private View findCoverForBookIn(View node, String bookId) {
+        if (node instanceof CoverView && bookId.equals(node.getTag(R.id.mojian_cover_book_id))) {
+            return node;
+        }
+        if (node instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) node;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View found = findCoverForBookIn(group.getChildAt(i), bookId);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** Full-screen snapshot used while a returning cover flies home. */
+    private void showSnapshotOverlay(Bitmap snapshot) {
+        clearThemeOverlay();
+        ImageView overlay = new ImageView(this);
+        overlay.setImageBitmap(snapshot);
+        overlay.setScaleType(ImageView.ScaleType.FIT_XY);
+        overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(overlay);
+        themeSnapshotOverlay = overlay;
+        themeSnapshotBitmap = snapshot;
+    }
+
+    private void dismissSnapshotOverlay(boolean fade) {
+        if (themeSnapshotOverlay == null) return;
+        final ImageView overlay = (ImageView) themeSnapshotOverlay;
+        final Bitmap bitmap = themeSnapshotBitmap;
+        themeSnapshotOverlay = null;
+        themeSnapshotBitmap = null;
+        if (!fade || Motion.reduced(this)) {
+            overlay.animate().cancel();
+            if (overlay.getParent() == root) root.removeView(overlay);
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+            return;
+        }
+        overlay.animate()
+                .alpha(0f)
+                .setDuration(200L)
+                .setInterpolator(Motion.EMPHASIZED_ACCELERATE)
+                .withEndAction(() -> {
+                    if (overlay.getParent() == root) root.removeView(overlay);
+                    if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
+                })
+                .start();
     }
 
     public void applyEditorSystemBars(int color, boolean lightBackground) {

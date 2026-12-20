@@ -410,7 +410,7 @@ public class SettingsScreen {
 
         LinearLayout titles = Ui.column(host);
         titles.addView(Ui.serif(host, "墨笺", 22, p.onSurface, 700));
-        TextView version = Ui.text(host, "版本 1.1.0 · Material Design 3", 12, p.onSurfaceVariant, 500);
+        TextView version = Ui.text(host, "版本 1.2.0 · Material Design 3", 12, p.onSurfaceVariant, 500);
         LinearLayout.LayoutParams vlp = Ui.wrapWrap();
         vlp.topMargin = Ui.dp(host, 3);
         titles.addView(version, vlp);

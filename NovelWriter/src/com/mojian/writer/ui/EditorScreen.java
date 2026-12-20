@@ -80,9 +80,9 @@ public class EditorScreen {
     private EditText bodyEdit;
     private TextView smallTitle;
     private TextView statusText;
-    private TextView wordCountText;
+    private CountUpTextView wordCountText;
     private TextView readingTimeText;
-    private TextView focusCount;
+    private CountUpTextView focusCount;
     private ImageView focusExit;
     private ImageView undoBtn;
     private ImageView redoBtn;
@@ -389,7 +389,8 @@ public class EditorScreen {
         felp.setMargins(0, Ui.dp(host, 12), Ui.dp(host, 16), 0);
         editorArea.addView(focusExit, felp);
 
-        focusCount = Ui.text(host, "0 字", 12, editorMuted, 600);
+        focusCount = new CountUpTextView(host);
+        Ui.setFont(focusCount, "sans-serif", 600, 12, editorMuted);
         focusCount.setPadding(Ui.dp(host, 13), Ui.dp(host, 7), Ui.dp(host, 13), Ui.dp(host, 7));
         focusCount.setBackground(Ui.rounded(editorSurface, Ui.dp(host, 999)));
         focusCount.setVisibility(View.GONE);
@@ -473,7 +474,9 @@ public class EditorScreen {
         bar.setPadding(Ui.dp(host, 20), 0, Ui.dp(host, 8), 0);
         bar.setBackgroundColor(editorBar);
 
-        wordCountText = Ui.text(host, "0 字", 13, editorAccent, 700);
+        wordCountText = new CountUpTextView(host);
+        Ui.setFont(wordCountText, "sans-serif", 700, 13, editorAccent);
+        wordCountText.setNumberAffixes("", " 字");
         bar.addView(wordCountText);
         readingTimeText = Ui.text(host, "", 11, editorMuted, 500);
         LinearLayout.LayoutParams rlp = Ui.wrapWrap();
@@ -552,13 +555,19 @@ public class EditorScreen {
         if (bodyEdit == null || chapter == null) return;
         int count = Chapter.countWords(bodyEdit.getText().toString());
         int minutes = Math.max(1, (count + 299) / 300);
-        if (wordCountText != null) wordCountText.setText(Ui.formatNumber(count) + " 字");
+        if (wordCountText != null) wordCountText.setCount(count);
         if (count == 0) {
             if (readingTimeText != null) readingTimeText.setText("· 尚未开始");
-            if (focusCount != null) focusCount.setText("0 字 · 尚未开始");
+            if (focusCount != null) {
+                focusCount.setNumberAffixes("", " 字 · 尚未开始");
+                focusCount.setCount(count);
+            }
         } else {
             if (readingTimeText != null) readingTimeText.setText("· 约 " + minutes + " 分钟");
-            if (focusCount != null) focusCount.setText(Ui.formatNumber(count) + " 字 · 约 " + minutes + " 分钟");
+            if (focusCount != null) {
+                focusCount.setNumberAffixes("", " 字 · 约 " + minutes + " 分钟");
+                focusCount.setCount(count);
+            }
         }
         if (sidebarCurrentWords != null) sidebarCurrentWords.setText(Ui.formatNumber(count) + " 字");
         if (sidebarBookStats != null) {
@@ -661,14 +670,81 @@ public class EditorScreen {
 
     private void setFocusMode(boolean enabled) {
         focusMode = enabled;
-        int visibility = enabled ? View.GONE : View.VISIBLE;
-        if (topBar != null) topBar.setVisibility(visibility);
-        if (bottomBar != null) bottomBar.setVisibility(visibility);
-        if (bottomDivider != null) bottomDivider.setVisibility(visibility);
-        if (sidebarWrapper != null) sidebarWrapper.setVisibility(visibility);
-        if (focusExit != null) focusExit.setVisibility(enabled ? View.VISIBLE : View.GONE);
-        if (focusCount != null) focusCount.setVisibility(enabled ? View.VISIBLE : View.GONE);
-        applyEditorPadding();
+        boolean reduced = Motion.reduced(host);
+        if (enabled) {
+            fadeBar(topBar, true, reduced);
+            fadeBar(bottomBar, true, reduced);
+            fadeBar(bottomDivider, true, reduced);
+            fadeBar(sidebarWrapper, true, reduced);
+            if (focusExit != null) {
+                focusExit.setVisibility(View.VISIBLE);
+                if (!reduced) {
+                    focusExit.setAlpha(0f);
+                    focusExit.animate().alpha(1f).setDuration(220L)
+                            .setInterpolator(Motion.EMPHASIZED_DECELERATE).start();
+                }
+            }
+            if (focusCount != null) {
+                focusCount.setVisibility(View.VISIBLE);
+                if (!reduced) {
+                    focusCount.setAlpha(0f);
+                    focusCount.setTranslationY(Ui.dp(host, 10));
+                    focusCount.animate().alpha(1f).translationY(0f).setDuration(240L)
+                            .setInterpolator(Motion.EMPHASIZED_DECELERATE).start();
+                }
+            }
+            // On wide screens the sidebar still occupies its column while it
+            // fades out; recentre the manuscript once the column is gone.
+            if (sidebarWrapper != null && !reduced) {
+                sidebarWrapper.postDelayed(this::applyEditorPadding, 190L);
+            } else {
+                applyEditorPadding();
+            }
+        } else {
+            fadeBar(topBar, false, reduced);
+            fadeBar(bottomBar, false, reduced);
+            fadeBar(bottomDivider, false, reduced);
+            fadeBar(sidebarWrapper, false, reduced);
+            if (focusExit != null) {
+                if (reduced) focusExit.setVisibility(View.GONE);
+                else focusExit.animate().alpha(0f).setDuration(160L)
+                        .withEndAction(() -> focusExit.setVisibility(View.GONE)).start();
+            }
+            if (focusCount != null) {
+                if (reduced) focusCount.setVisibility(View.GONE);
+                else focusCount.animate().alpha(0f).translationY(Ui.dp(host, 8)).setDuration(160L)
+                        .withEndAction(() -> {
+                            focusCount.setVisibility(View.GONE);
+                            focusCount.setTranslationY(0f);
+                        }).start();
+            }
+            applyEditorPadding();
+        }
+    }
+
+    /** Fades a chrome bar out (then GONE) or back in, keeping layout stable. */
+    private void fadeBar(View bar, boolean hide, boolean reduced) {
+        if (bar == null) return;
+        bar.animate().cancel();
+        if (reduced) {
+            bar.setVisibility(hide ? View.GONE : View.VISIBLE);
+            bar.setAlpha(1f);
+            return;
+        }
+        if (hide) {
+            if (bar.getVisibility() != View.VISIBLE) return;
+            bar.animate().alpha(0f).setDuration(180L)
+                    .setInterpolator(Motion.EMPHASIZED_ACCELERATE)
+                    .withEndAction(() -> {
+                        bar.setVisibility(View.GONE);
+                        bar.setAlpha(1f);
+                    }).start();
+        } else {
+            bar.setVisibility(View.VISIBLE);
+            bar.setAlpha(0f);
+            bar.animate().alpha(1f).setDuration(220L)
+                    .setInterpolator(Motion.EMPHASIZED_DECELERATE).start();
+        }
     }
 
     private LinearLayout buildSidebar() {
