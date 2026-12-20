@@ -22,6 +22,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.mojian.writer.R;
+import com.mojian.writer.model.Book;
 
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -61,6 +62,26 @@ public final class Widgets {
         tv.setBackground(Ui.rounded(bg, Ui.dp(c, 999)));
         tv.setSingleLine(true);
         return tv;
+    }
+
+    public static TextView bookStatusChip(Context c, Theme.Palette p, int status) {
+        int bg;
+        int fg;
+        switch (Book.clampStatus(status)) {
+            case Book.STATUS_COMPLETED:
+                bg = p.tertiaryContainer;
+                fg = p.onTertiaryContainer;
+                break;
+            case Book.STATUS_PAUSED:
+                bg = p.surfaceHigh;
+                fg = p.onSurfaceVariant;
+                break;
+            default:
+                bg = p.primaryContainer;
+                fg = p.onPrimaryContainer;
+                break;
+        }
+        return chip(c, Book.statusLabel(status), bg, fg);
     }
 
     // --------------------------------------------------------------- Icons

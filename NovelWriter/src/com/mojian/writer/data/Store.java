@@ -11,7 +11,10 @@ import android.os.Environment;
 import android.provider.MediaStore;
 
 import com.mojian.writer.model.Book;
+import com.mojian.writer.model.BookVersion;
 import com.mojian.writer.model.Chapter;
+import com.mojian.writer.model.OutlineScene;
+import com.mojian.writer.model.SettingItem;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -42,12 +45,35 @@ public class Store {
     private static final String KEY_SCHEME = "color_scheme";
     private static final String KEY_FONT_SIZE = "font_size";
     private static final String KEY_LINE_SPACING = "line_spacing";
+    private static final String KEY_PARAGRAPH_SPACING = "paragraph_spacing";
+    private static final String KEY_FIRST_LINE_INDENT = "first_line_indent";
+    private static final String KEY_FONT_FAMILY = "font_family";
     private static final String KEY_PAPER = "paper_style";
+    private static final String KEY_SHELF_SORT = "shelf_sort";
+    private static final String KEY_SHELF_FILTER_STATUS = "shelf_filter_status";
+    private static final String KEY_SHELF_FILTER_GENRE = "shelf_filter_genre";
     private static final String KEY_GOAL = "daily_goal";
     private static final String KEY_AUTOSAVE = "autosave";
     private static final String KEY_LAST_BOOK = "last_book";
     private static final String KEY_LAST_CHAPTER = "last_chapter";
     private static final String KEY_SEEDED = "seeded";
+
+    public static final int MIN_FONT_SIZE = 15;
+    public static final int MAX_FONT_SIZE = 22;
+    public static final float MIN_LINE_SPACING = 1.5f;
+    public static final float MAX_LINE_SPACING = 1.9f;
+    public static final int SORT_EDITED = 0;
+    public static final int SORT_WORDS = 1;
+    public static final int SORT_CREATED = 2;
+    public static final int SORT_STATUS = 3;
+    public static final String[] SORT_LABELS = {"最近编辑", "字数", "创建时间", "连载状态"};
+    public static final String[] SORT_DESCRIPTIONS = {
+            "按最近一次写作或修改时间排列",
+            "字数多的作品排在前面",
+            "最新创建的作品排在前面",
+            "按连载中、已完结、暂停中分组"
+    };
+    private static final int MAX_VERSIONS_PER_BOOK = 50;
 
     private final Context context;
     private final SharedPreferences prefs;
@@ -83,6 +109,43 @@ public class Store {
         return copy;
     }
 
+    /** Books on the shelf after applying the chosen status/genre filter and sort order. */
+    public List<Book> getBooksFilteredSorted(int sortMode, int statusFilter, String genreFilter) {
+        List<Book> result = new ArrayList<>();
+        for (Book b : books) {
+            if (statusFilter >= 0 && b.status != statusFilter) continue;
+            if (genreFilter != null && !genreFilter.isEmpty()) {
+                String bookGenre = b.genre == null ? "其他" : b.genre;
+                // Sample books use compound labels like "悬疑 · 都市"; a genre
+                // filter should match any part of the label.
+                if (!bookGenre.equals(genreFilter) && !bookGenre.contains(genreFilter)) {
+                    continue;
+                }
+            }
+            result.add(b);
+        }
+        final int sort = clampInt(sortMode, SORT_EDITED, SORT_STATUS);
+        Collections.sort(result, (a, b) -> {
+            switch (sort) {
+                case SORT_WORDS: {
+                    int c = Integer.compare(b.wordCount(), a.wordCount());
+                    return c != 0 ? c : Long.compare(b.updatedAt, a.updatedAt);
+                }
+                case SORT_CREATED: {
+                    int c = Long.compare(b.createdAt, a.createdAt);
+                    return c != 0 ? c : b.displayTitle().compareTo(a.displayTitle());
+                }
+                case SORT_STATUS: {
+                    int c = Integer.compare(Book.clampStatus(a.status), Book.clampStatus(b.status));
+                    return c != 0 ? c : Long.compare(b.updatedAt, a.updatedAt);
+                }
+                default:
+                    return Long.compare(b.updatedAt, a.updatedAt);
+            }
+        });
+        return result;
+    }
+
     public Book findBook(String id) {
         if (id == null) return null;
         for (Book b : books) if (id.equals(b.id)) return b;
@@ -94,20 +157,30 @@ public class Store {
     }
 
     public Book createBook(String title, String genre, String description) {
+        return createBook(title, genre, description, Book.STATUS_ONGOING);
+    }
+
+    public Book createBook(String title, String genre, String description, int status) {
         long now = System.currentTimeMillis();
         Book b = new Book(UUID.randomUUID().toString(), title.trim(),
                 genre == null || genre.trim().isEmpty() ? "其他" : genre.trim(),
                 description == null ? "" : description.trim(),
                 books.size() % 6, now, now);
+        b.status = Book.clampStatus(status);
         books.add(b);
         saveLibrary();
         return b;
     }
 
     public void updateBook(Book book, String title, String genre, String description) {
+        updateBook(book, title, genre, description, book.status);
+    }
+
+    public void updateBook(Book book, String title, String genre, String description, int status) {
         book.title = title.trim();
         book.genre = genre == null || genre.trim().isEmpty() ? "其他" : genre.trim();
         book.description = description == null ? "" : description.trim();
+        book.status = Book.clampStatus(status);
         book.updatedAt = System.currentTimeMillis();
         saveLibrary();
     }
@@ -154,6 +227,116 @@ public class Store {
         book.chapters.add(target, moved);
         book.updatedAt = System.currentTimeMillis();
         saveLibrary();
+    }
+
+    // -------------------------------------------------- Outline / settings / versions
+
+    public OutlineScene createOutlineScene(Book book, int status) {
+        if (book == null) return null;
+        long now = System.currentTimeMillis();
+        OutlineScene scene = new OutlineScene(UUID.randomUUID().toString(), "新场景", "",
+                OutlineScene.clampStatus(status), null, now, now);
+        book.outline.add(scene);
+        book.updatedAt = now;
+        saveLibrary();
+        return scene;
+    }
+
+    public void updateOutlineScene(Book book, OutlineScene scene, String title, String summary,
+                                   int status, String chapterId) {
+        if (book == null || scene == null) return;
+        long now = System.currentTimeMillis();
+        scene.title = title == null ? "" : title.trim();
+        scene.summary = summary == null ? "" : summary.trim();
+        scene.status = OutlineScene.clampStatus(status);
+        scene.chapterId = chapterId == null || chapterId.isEmpty() ? null : chapterId;
+        scene.updatedAt = now;
+        book.updatedAt = now;
+        saveLibrary();
+    }
+
+    public void deleteOutlineScene(Book book, OutlineScene scene) {
+        if (book == null || scene == null) return;
+        if (book.outline.remove(scene)) {
+            book.updatedAt = System.currentTimeMillis();
+            saveLibrary();
+        }
+    }
+
+    public SettingItem createSettingItem(Book book, int category) {
+        if (book == null) return null;
+        long now = System.currentTimeMillis();
+        SettingItem item = new SettingItem(UUID.randomUUID().toString(), "新设定", "",
+                SettingItem.clampCategory(category), now, now);
+        book.settingItems.add(item);
+        book.updatedAt = now;
+        saveLibrary();
+        return item;
+    }
+
+    public void updateSettingItem(Book book, SettingItem item, String name, String description,
+                                  int category) {
+        if (book == null || item == null) return;
+        long now = System.currentTimeMillis();
+        item.name = name == null ? "" : name.trim();
+        item.description = description == null ? "" : description.trim();
+        item.category = SettingItem.clampCategory(category);
+        item.updatedAt = now;
+        book.updatedAt = now;
+        saveLibrary();
+    }
+
+    public void deleteSettingItem(Book book, SettingItem item) {
+        if (book == null || item == null) return;
+        if (book.settingItems.remove(item)) {
+            book.updatedAt = System.currentTimeMillis();
+            saveLibrary();
+        }
+    }
+
+    public BookVersion createVersion(Book book, Chapter chapter, String note) {
+        if (book == null || chapter == null) return null;
+        long now = System.currentTimeMillis();
+        BookVersion version = new BookVersion(UUID.randomUUID().toString(), chapter.id,
+                chapter.displayTitle(),
+                note == null || note.trim().isEmpty() ? "手动快照" : note.trim(),
+                chapter.content == null ? "" : chapter.content, now);
+        book.versions.add(0, version);
+        while (book.versions.size() > MAX_VERSIONS_PER_BOOK) {
+            book.versions.remove(book.versions.size() - 1);
+        }
+        book.updatedAt = now;
+        saveLibrary();
+        return version;
+    }
+
+    public void deleteVersion(Book book, BookVersion version) {
+        if (book == null || version == null) return;
+        if (book.versions.remove(version)) {
+            book.updatedAt = System.currentTimeMillis();
+            saveLibrary();
+        }
+    }
+
+    /**
+     * Restores a chapter from a saved version. The chapter's current content is
+     * first snapshotted automatically, so a restore can always be undone.
+     */
+    public Chapter restoreVersion(Book book, BookVersion version) {
+        if (book == null || version == null) return null;
+        Chapter chapter = book.findChapter(version.chapterId);
+        if (chapter == null) return null;
+        String current = chapter.content == null ? "" : chapter.content;
+        String target = version.content == null ? "" : version.content;
+        if (!current.equals(target)) {
+            createVersion(book, chapter, "恢复前自动备份");
+        }
+        chapter.setContent(target);
+        long now = System.currentTimeMillis();
+        chapter.updatedAt = now;
+        book.updatedAt = now;
+        saveLibrary();
+        return chapter;
     }
 
     public void touchBook(Book book) {
@@ -258,11 +441,46 @@ public class Store {
     public int getColorScheme() { return prefs.getInt(KEY_SCHEME, 0); }
     public void setColorScheme(int scheme) { prefs.edit().putInt(KEY_SCHEME, scheme).apply(); }
 
-    public int getFontSize() { return prefs.getInt(KEY_FONT_SIZE, 18); }
-    public void setFontSize(int size) { prefs.edit().putInt(KEY_FONT_SIZE, size).apply(); }
+    public int getFontSize() {
+        return clampInt(prefs.getInt(KEY_FONT_SIZE, 18), MIN_FONT_SIZE, MAX_FONT_SIZE);
+    }
 
-    public float getLineSpacing() { return prefs.getFloat(KEY_LINE_SPACING, 1.5f); }
-    public void setLineSpacing(float spacing) { prefs.edit().putFloat(KEY_LINE_SPACING, spacing).apply(); }
+    public void setFontSize(int size) {
+        prefs.edit().putInt(KEY_FONT_SIZE, clampInt(size, MIN_FONT_SIZE, MAX_FONT_SIZE)).apply();
+    }
+
+    public float getLineSpacing() {
+        return clampFloat(prefs.getFloat(KEY_LINE_SPACING, 1.5f), MIN_LINE_SPACING, MAX_LINE_SPACING);
+    }
+
+    public void setLineSpacing(float spacing) {
+        prefs.edit().putFloat(KEY_LINE_SPACING,
+                clampFloat(spacing, MIN_LINE_SPACING, MAX_LINE_SPACING)).apply();
+    }
+
+    public int getParagraphSpacing() {
+        return clampInt(prefs.getInt(KEY_PARAGRAPH_SPACING, 1), 0, 2);
+    }
+
+    public void setParagraphSpacing(int mode) {
+        prefs.edit().putInt(KEY_PARAGRAPH_SPACING, clampInt(mode, 0, 2)).apply();
+    }
+
+    public int getFirstLineIndent() {
+        return prefs.getInt(KEY_FIRST_LINE_INDENT, 2) >= 2 ? 2 : 0;
+    }
+
+    public void setFirstLineIndent(int chars) {
+        prefs.edit().putInt(KEY_FIRST_LINE_INDENT, chars >= 2 ? 2 : 0).apply();
+    }
+
+    public int getFontFamily() {
+        return clampInt(prefs.getInt(KEY_FONT_FAMILY, 0), 0, 3);
+    }
+
+    public void setFontFamily(int family) {
+        prefs.edit().putInt(KEY_FONT_FAMILY, clampInt(family, 0, 3)).apply();
+    }
 
     public int getPaperStyle() { return prefs.getInt(KEY_PAPER, 0); }
     public void setPaperStyle(int style) { prefs.edit().putInt(KEY_PAPER, style).apply(); }
@@ -272,6 +490,35 @@ public class Store {
 
     public boolean isAutoSave() { return prefs.getBoolean(KEY_AUTOSAVE, true); }
     public void setAutoSave(boolean enabled) { prefs.edit().putBoolean(KEY_AUTOSAVE, enabled).apply(); }
+
+    // ------------------------------------------------------- Shelf preferences
+
+    public int getShelfSort() {
+        return clampInt(prefs.getInt(KEY_SHELF_SORT, SORT_EDITED), SORT_EDITED, SORT_STATUS);
+    }
+
+    public void setShelfSort(int sort) {
+        prefs.edit().putInt(KEY_SHELF_SORT, clampInt(sort, SORT_EDITED, SORT_STATUS)).apply();
+    }
+
+    public int getShelfFilterStatus() {
+        int status = prefs.getInt(KEY_SHELF_FILTER_STATUS, -1);
+        return status >= 0 && status <= 2 ? status : -1;
+    }
+
+    public void setShelfFilterStatus(int status) {
+        prefs.edit().putInt(KEY_SHELF_FILTER_STATUS,
+                status >= 0 && status <= 2 ? status : -1).apply();
+    }
+
+    public String getShelfFilterGenre() {
+        String value = prefs.getString(KEY_SHELF_FILTER_GENRE, "");
+        return value == null ? "" : value;
+    }
+
+    public void setShelfFilterGenre(String genre) {
+        prefs.edit().putString(KEY_SHELF_FILTER_GENRE, genre == null ? "" : genre).apply();
+    }
 
     public void clearAll() {
         books.clear();
@@ -330,6 +577,7 @@ public class Store {
             bo.put("genre", b.genre == null ? "" : b.genre);
             bo.put("description", b.description == null ? "" : b.description);
             bo.put("coverStyle", b.coverStyle);
+            bo.put("status", Book.clampStatus(b.status));
             bo.put("createdAt", b.createdAt);
             bo.put("updatedAt", b.updatedAt);
             JSONArray chapters = new JSONArray();
@@ -343,6 +591,46 @@ public class Store {
                 chapters.put(co);
             }
             bo.put("chapters", chapters);
+
+            JSONArray outline = new JSONArray();
+            for (OutlineScene scene : b.outline) {
+                JSONObject so = new JSONObject();
+                so.put("id", scene.id);
+                so.put("title", scene.title == null ? "" : scene.title);
+                so.put("summary", scene.summary == null ? "" : scene.summary);
+                so.put("status", OutlineScene.clampStatus(scene.status));
+                so.put("chapterId", scene.chapterId == null ? "" : scene.chapterId);
+                so.put("createdAt", scene.createdAt);
+                so.put("updatedAt", scene.updatedAt);
+                outline.put(so);
+            }
+            bo.put("outline", outline);
+
+            JSONArray items = new JSONArray();
+            for (SettingItem item : b.settingItems) {
+                JSONObject io = new JSONObject();
+                io.put("id", item.id);
+                io.put("name", item.name == null ? "" : item.name);
+                io.put("description", item.description == null ? "" : item.description);
+                io.put("category", SettingItem.clampCategory(item.category));
+                io.put("createdAt", item.createdAt);
+                io.put("updatedAt", item.updatedAt);
+                items.put(io);
+            }
+            bo.put("settingItems", items);
+
+            JSONArray versions = new JSONArray();
+            for (BookVersion version : b.versions) {
+                JSONObject vo = new JSONObject();
+                vo.put("id", version.id);
+                vo.put("chapterId", version.chapterId == null ? "" : version.chapterId);
+                vo.put("chapterTitle", version.chapterTitle == null ? "" : version.chapterTitle);
+                vo.put("note", version.note == null ? "" : version.note);
+                vo.put("content", version.content == null ? "" : version.content);
+                vo.put("createdAt", version.createdAt);
+                versions.put(vo);
+            }
+            bo.put("versions", versions);
             arr.put(bo);
         }
         return arr;
@@ -402,8 +690,10 @@ public class Store {
             b.genre = bo.optString("genre", "其他");
             b.description = bo.optString("description", "");
             b.coverStyle = bo.optInt("coverStyle", i % 6);
+            b.status = Book.clampStatus(bo.optInt("status", Book.STATUS_ONGOING));
             b.createdAt = bo.optLong("createdAt", System.currentTimeMillis());
             b.updatedAt = bo.optLong("updatedAt", b.createdAt);
+
             JSONArray chapters = bo.optJSONArray("chapters");
             if (chapters != null) {
                 for (int j = 0; j < chapters.length(); j++) {
@@ -416,6 +706,56 @@ public class Store {
                     c.createdAt = co.optLong("createdAt", b.createdAt);
                     c.updatedAt = co.optLong("updatedAt", c.createdAt);
                     b.chapters.add(c);
+                }
+            }
+
+            JSONArray outline = bo.optJSONArray("outline");
+            if (outline != null) {
+                for (int j = 0; j < outline.length(); j++) {
+                    JSONObject so = outline.optJSONObject(j);
+                    if (so == null) continue;
+                    OutlineScene scene = new OutlineScene();
+                    scene.id = so.optString("id", UUID.randomUUID().toString());
+                    scene.title = so.optString("title", "");
+                    scene.summary = so.optString("summary", "");
+                    scene.status = OutlineScene.clampStatus(so.optInt("status", 0));
+                    String linked = so.optString("chapterId", "");
+                    scene.chapterId = linked.isEmpty() ? null : linked;
+                    scene.createdAt = so.optLong("createdAt", b.createdAt);
+                    scene.updatedAt = so.optLong("updatedAt", scene.createdAt);
+                    b.outline.add(scene);
+                }
+            }
+
+            JSONArray items = bo.optJSONArray("settingItems");
+            if (items != null) {
+                for (int j = 0; j < items.length(); j++) {
+                    JSONObject io = items.optJSONObject(j);
+                    if (io == null) continue;
+                    SettingItem item = new SettingItem();
+                    item.id = io.optString("id", UUID.randomUUID().toString());
+                    item.name = io.optString("name", "");
+                    item.description = io.optString("description", "");
+                    item.category = SettingItem.clampCategory(io.optInt("category", 0));
+                    item.createdAt = io.optLong("createdAt", b.createdAt);
+                    item.updatedAt = io.optLong("updatedAt", item.createdAt);
+                    b.settingItems.add(item);
+                }
+            }
+
+            JSONArray versions = bo.optJSONArray("versions");
+            if (versions != null) {
+                for (int j = 0; j < versions.length(); j++) {
+                    JSONObject vo = versions.optJSONObject(j);
+                    if (vo == null) continue;
+                    BookVersion version = new BookVersion();
+                    version.id = vo.optString("id", UUID.randomUUID().toString());
+                    version.chapterId = vo.optString("chapterId", "");
+                    version.chapterTitle = vo.optString("chapterTitle", "");
+                    version.note = vo.optString("note", "");
+                    version.content = vo.optString("content", "");
+                    version.createdAt = vo.optLong("createdAt", b.createdAt);
+                    b.versions.add(version);
                 }
             }
             parsed.add(b);
@@ -536,6 +876,7 @@ public class Store {
     private static void appendBook(StringBuilder sb, Book book) {
         sb.append("《").append(book.displayTitle()).append("》\n");
         sb.append("类型：").append(book.genre == null ? "其他" : book.genre).append("\n");
+        sb.append("状态：").append(book.statusLabel()).append("\n");
         if (book.description != null && !book.description.trim().isEmpty()) {
             sb.append("简介：").append(book.description.trim()).append("\n");
         }
@@ -600,6 +941,9 @@ public class Store {
             settings.put("colorScheme", getColorScheme());
             settings.put("fontSize", getFontSize());
             settings.put("lineSpacing", getLineSpacing());
+            settings.put("paragraphSpacing", getParagraphSpacing());
+            settings.put("firstLineIndent", getFirstLineIndent());
+            settings.put("fontFamily", getFontFamily());
             settings.put("paperStyle", getPaperStyle());
             settings.put("dailyGoal", getDailyGoal());
             settings.put("autoSave", isAutoSave());
@@ -755,10 +1099,18 @@ public class Store {
         if (settings != null) {
             editor.putInt(KEY_THEME, clampInt(settings.optInt("themeMode", getThemeMode()), 0, 2));
             editor.putInt(KEY_SCHEME, clampInt(settings.optInt("colorScheme", getColorScheme()), 0, 5));
-            editor.putInt(KEY_FONT_SIZE, clampInt(settings.optInt("fontSize", getFontSize()), 14, 28));
+            editor.putInt(KEY_FONT_SIZE, clampInt(settings.optInt("fontSize", getFontSize()),
+                    MIN_FONT_SIZE, MAX_FONT_SIZE));
             float spacing = (float) settings.optDouble("lineSpacing", getLineSpacing());
             if (Float.isNaN(spacing)) spacing = 1.5f;
-            editor.putFloat(KEY_LINE_SPACING, Math.max(1.2f, Math.min(2.2f, spacing)));
+            editor.putFloat(KEY_LINE_SPACING,
+                    clampFloat(spacing, MIN_LINE_SPACING, MAX_LINE_SPACING));
+            editor.putInt(KEY_PARAGRAPH_SPACING,
+                    clampInt(settings.optInt("paragraphSpacing", getParagraphSpacing()), 0, 2));
+            editor.putInt(KEY_FIRST_LINE_INDENT,
+                    settings.optInt("firstLineIndent", getFirstLineIndent()) >= 2 ? 2 : 0);
+            editor.putInt(KEY_FONT_FAMILY,
+                    clampInt(settings.optInt("fontFamily", getFontFamily()), 0, 3));
             editor.putInt(KEY_PAPER, clampInt(settings.optInt("paperStyle", getPaperStyle()), 0, 3));
             editor.putInt(KEY_GOAL, clampInt(settings.optInt("dailyGoal", getDailyGoal()), 500, 5000));
             editor.putBoolean(KEY_AUTOSAVE, settings.optBoolean("autoSave", isAutoSave()));
@@ -807,6 +1159,10 @@ public class Store {
     }
 
     private static int clampInt(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private static float clampFloat(float value, float min, float max) {
         return Math.max(min, Math.min(max, value));
     }
 

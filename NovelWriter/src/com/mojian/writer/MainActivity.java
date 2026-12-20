@@ -36,6 +36,7 @@ import com.mojian.writer.ui.Motion;
 import com.mojian.writer.ui.Theme;
 import com.mojian.writer.ui.Ui;
 import com.mojian.writer.ui.Widgets;
+import com.mojian.writer.ui.WorkbenchScreen;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -54,11 +55,14 @@ public class MainActivity extends Activity {
     private static final int SCREEN_TABS = 0;
     private static final int SCREEN_BOOK = 1;
     private static final int SCREEN_EDITOR = 2;
+    private static final int SCREEN_WORKBENCH = 3;
 
     private static final String STATE_TAB = "tab";
     private static final String STATE_SCREEN = "screen";
     private static final String STATE_BOOK = "book";
     private static final String STATE_CHAPTER = "chapter";
+    private static final String STATE_WORKBENCH_TAB = "workbench_tab";
+    private static final String STATE_EDITOR_FROM_WORKBENCH = "editor_from_workbench";
     private static final int REQ_IMPORT_BACKUP = 4401;
 
     /** Let the segmented-control pill start gliding before the theme dissolves. */
@@ -89,6 +93,8 @@ public class MainActivity extends Activity {
     private int screen = SCREEN_TABS;
     private String currentBookId;
     private String currentChapterId;
+    private int currentWorkbenchTab = WorkbenchScreen.TAB_OUTLINE;
+    private boolean editorFromWorkbench;
     private int bookOriginTab = TAB_HOME;
 
     private boolean useRail;
@@ -120,6 +126,10 @@ public class MainActivity extends Activity {
             screen = savedInstanceState.getInt(STATE_SCREEN, SCREEN_TABS);
             currentBookId = savedInstanceState.getString(STATE_BOOK);
             currentChapterId = savedInstanceState.getString(STATE_CHAPTER);
+            currentWorkbenchTab = savedInstanceState.getInt(STATE_WORKBENCH_TAB,
+                    WorkbenchScreen.TAB_OUTLINE);
+            editorFromWorkbench = savedInstanceState.getBoolean(
+                    STATE_EDITOR_FROM_WORKBENCH, false);
         }
         validateRoute();
 
@@ -147,11 +157,13 @@ public class MainActivity extends Activity {
                     currentChapterId = null;
                 }
             }
-        } else if (screen == SCREEN_BOOK) {
+        } else if (screen == SCREEN_BOOK || screen == SCREEN_WORKBENCH) {
             if (store.findBook(currentBookId) == null) {
                 screen = SCREEN_TABS;
                 currentTab = TAB_HOME;
                 currentBookId = null;
+                currentChapterId = null;
+                editorFromWorkbench = false;
             }
         }
     }
@@ -163,6 +175,8 @@ public class MainActivity extends Activity {
         outState.putInt(STATE_SCREEN, screen);
         outState.putString(STATE_BOOK, currentBookId);
         outState.putString(STATE_CHAPTER, currentChapterId);
+        outState.putInt(STATE_WORKBENCH_TAB, currentWorkbenchTab);
+        outState.putBoolean(STATE_EDITOR_FROM_WORKBENCH, editorFromWorkbench);
     }
 
     @Override
@@ -245,6 +259,10 @@ public class MainActivity extends Activity {
             currentEditor.handleBack();
             return;
         }
+        if (screen == SCREEN_WORKBENCH) {
+            openBook(currentBookId);
+            return;
+        }
         if (screen == SCREEN_BOOK) {
             closeBook();
             return;
@@ -287,6 +305,16 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             applySystemBars(currentEditor.getEditorBackground(), currentEditor.getEditorLightBackground());
             Motion.screenEnter(editorView, 1);
+            return;
+        }
+
+        if (screen == SCREEN_WORKBENCH) {
+            WorkbenchScreen workbench = new WorkbenchScreen(this, currentBookId, currentWorkbenchTab);
+            View workbenchView = workbench.build();
+            root.addView(workbenchView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            applySystemBars(p.background, !p.dark);
+            Motion.screenEnter(workbenchView, 1);
             return;
         }
 
@@ -487,7 +515,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
             // Fall through to the release label.
         }
-        return "1.4.0";
+        return "1.5.0";
     }
 
     private String versionLabel() {
@@ -628,6 +656,7 @@ public class MainActivity extends Activity {
         screen = SCREEN_BOOK;
         currentBookId = bookId;
         currentChapterId = null;
+        editorFromWorkbench = false;
         render();
     }
 
@@ -647,6 +676,16 @@ public class MainActivity extends Activity {
     }
 
     public void openEditor(String bookId, String chapterId) {
+        boolean keepWorkbench = currentEditor != null && editorFromWorkbench;
+        openEditorInternal(bookId, chapterId, keepWorkbench);
+    }
+
+    /** Opens the single-column editor from the book workbench; back returns to the workbench. */
+    public void openEditorFromWorkbench(String bookId, String chapterId) {
+        openEditorInternal(bookId, chapterId, true);
+    }
+
+    private void openEditorInternal(String bookId, String chapterId, boolean fromWorkbench) {
         Book b = store.findBook(bookId);
         Chapter c = b == null ? null : b.findChapter(chapterId);
         if (c == null) return;
@@ -657,7 +696,40 @@ public class MainActivity extends Activity {
         screen = SCREEN_EDITOR;
         currentBookId = bookId;
         currentChapterId = chapterId;
+        editorFromWorkbench = fromWorkbench;
         store.setLastOpened(bookId, chapterId);
+        render();
+    }
+
+    public boolean isEditorFromWorkbench() {
+        return editorFromWorkbench;
+    }
+
+    /** Leaves the editor and returns to the book workbench it was opened from. */
+    public void closeEditorToWorkbench() {
+        if (currentEditor != null) {
+            currentEditor.saveNow();
+            currentEditor = null;
+        }
+        screen = SCREEN_WORKBENCH;
+        currentChapterId = null;
+        editorFromWorkbench = false;
+        render();
+    }
+
+    /** Opens the per-book workbench at 大纲 / 设定 / 统计·版本. */
+    public void openWorkbench(String bookId, int tab) {
+        if (store.findBook(bookId) == null) return;
+        if (currentEditor != null) {
+            currentEditor.saveNow();
+            currentEditor = null;
+        }
+        screen = SCREEN_WORKBENCH;
+        currentBookId = bookId;
+        currentChapterId = null;
+        currentWorkbenchTab = tab == WorkbenchScreen.TAB_SETTINGS
+                || tab == WorkbenchScreen.TAB_STATS ? tab : WorkbenchScreen.TAB_OUTLINE;
+        editorFromWorkbench = false;
         render();
     }
 
@@ -670,6 +742,7 @@ public class MainActivity extends Activity {
         currentTab = tab;
         currentBookId = null;
         currentChapterId = null;
+        editorFromWorkbench = false;
         render();
     }
 
@@ -684,6 +757,7 @@ public class MainActivity extends Activity {
         currentTab = bookOriginTab;
         currentBookId = null;
         currentChapterId = null;
+        editorFromWorkbench = false;
         render();
         playCoverReturn();
     }

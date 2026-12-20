@@ -17,6 +17,8 @@ import com.mojian.writer.MainActivity;
 import com.mojian.writer.R;
 import com.mojian.writer.data.Store;
 
+import java.util.Locale;
+
 /** App preferences: theme, typography defaults, daily goal, data and about. */
 public class SettingsScreen {
     private final MainActivity host;
@@ -209,55 +211,143 @@ public class SettingsScreen {
 
         card.addView(divider(Ui.dp(host, 16), Ui.dp(host, 16)));
 
-        LinearLayout sizeRow = Ui.row(host);
-        sizeRow.addView(Ui.text(host, "编辑器字号", 15, p.onSurface, 600),
-                Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(Ui.text(host, "正文排版", 15, p.onSurface, 600), Ui.matchWrap());
+        TextView typoSub = Ui.text(host,
+                "这些默认值会同步到编辑器与阅读预览，也可在编辑器内随时微调。",
+                12, p.onSurfaceVariant, 500);
+        typoSub.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams tslp2 = Ui.wrapWrap();
+        tslp2.topMargin = Ui.dp(host, 3);
+        card.addView(typoSub, tslp2);
+
         final int[] currentSize = {store.getFontSize()};
+        final float[] currentSpacing = {store.getLineSpacing()};
+        final int[] currentParagraph = {store.getParagraphSpacing()};
+        final int[] currentIndent = {store.getFirstLineIndent()};
+        final int[] currentFont = {store.getFontFamily()};
+        final int[] selectedPaper = {store.getPaperStyle()};
+        final Runnable[] applyPreview = new Runnable[1];
+
+        LinearLayout sizeRow = Ui.row(host);
+        LinearLayout.LayoutParams srlp = Ui.matchWrap();
+        srlp.topMargin = Ui.dp(host, 14);
+        sizeRow.addView(Ui.text(host, "字号", 14, p.onSurface, 600),
+                Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView sizeValue = Ui.text(host, currentSize[0] + " sp", 13, p.primary, 700);
         sizeRow.addView(sizeValue);
-        card.addView(sizeRow, Ui.matchWrap());
-
-        TextView sizeSub = Ui.text(host, "默认 18 sp，可在编辑器内随时微调", 12, p.onSurfaceVariant, 500);
-        LinearLayout.LayoutParams sslp = Ui.wrapWrap();
-        sslp.topMargin = Ui.dp(host, 3);
-        card.addView(sizeSub, sslp);
+        card.addView(sizeRow, srlp);
 
         SeekBar sizeSeek = styledSeekBar();
-        sizeSeek.setMax(14);
-        sizeSeek.setProgress(Math.max(0, Math.min(14, currentSize[0] - 14)));
+        sizeSeek.setMax(Store.MAX_FONT_SIZE - Store.MIN_FONT_SIZE);
+        sizeSeek.setProgress(Math.max(0, Math.min(Store.MAX_FONT_SIZE - Store.MIN_FONT_SIZE,
+                currentSize[0] - Store.MIN_FONT_SIZE)));
         LinearLayout.LayoutParams ssklp = Ui.matchWrap();
         ssklp.topMargin = Ui.dp(host, 6);
         card.addView(sizeSeek, ssklp);
-
-        LinearLayout previewBox = Ui.column(host);
-        previewBox.setPadding(Ui.dp(host, 14), Ui.dp(host, 12), Ui.dp(host, 14), Ui.dp(host, 12));
-        LinearLayout.LayoutParams pblp = Ui.matchWrap();
-        pblp.topMargin = Ui.dp(host, 8);
-        card.addView(previewBox, pblp);
-
-        TextView preview = Ui.serif(host, "字里行间，皆是远方。", currentSize[0], p.onSurface, 500);
-        preview.setLineSpacing(0, 1.6f);
-        previewBox.addView(preview, Ui.matchWrap());
-
-        final int[] selectedPaper = {store.getPaperStyle()};
-        final Runnable[] applyPreview = new Runnable[1];
-        applyPreview[0] = () -> {
-            int[] colors = previewColors(selectedPaper[0]);
-            previewBox.setBackground(Ui.rounded(colors[0], Ui.dp(host, 16)));
-            preview.setTextColor(colors[1]);
-        };
-        applyPreview[0].run();
-
         sizeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                currentSize[0] = 14 + progress;
+                currentSize[0] = Store.MIN_FONT_SIZE + progress;
                 sizeValue.setText(currentSize[0] + " sp");
-                preview.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, currentSize[0]);
                 store.setFontSize(currentSize[0]);
+                applyPreview[0].run();
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) {}
             @Override public void onStopTrackingTouch(SeekBar seekBar) {}
         });
+
+        LinearLayout spacingRow = Ui.row(host);
+        LinearLayout.LayoutParams splp = Ui.matchWrap();
+        splp.topMargin = Ui.dp(host, 8);
+        spacingRow.addView(Ui.text(host, "行高", 14, p.onSurface, 600),
+                Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final String[] spacingText = {String.format(Locale.CHINA, "%.1f", currentSpacing[0])};
+        TextView spacingValue = Ui.text(host, spacingText[0], 13, p.primary, 700);
+        spacingRow.addView(spacingValue);
+        card.addView(spacingRow, splp);
+
+        SeekBar spacingSeek = styledSeekBar();
+        spacingSeek.setMax(4);
+        spacingSeek.setProgress(Math.max(0, Math.min(4,
+                Math.round((currentSpacing[0] - Store.MIN_LINE_SPACING) / 0.1f))));
+        LinearLayout.LayoutParams sslp2 = Ui.matchWrap();
+        sslp2.topMargin = Ui.dp(host, 6);
+        card.addView(spacingSeek, sslp2);
+        spacingSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                currentSpacing[0] = Store.MIN_LINE_SPACING + progress * 0.1f;
+                spacingText[0] = String.format(Locale.CHINA, "%.1f", currentSpacing[0]);
+                spacingValue.setText(spacingText[0]);
+                store.setLineSpacing(currentSpacing[0]);
+                applyPreview[0].run();
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+
+        TextView paragraphLabel = Widgets.sectionLabel(host, p, "段距");
+        LinearLayout.LayoutParams plp = Ui.matchWrap();
+        plp.topMargin = Ui.dp(host, 12);
+        card.addView(paragraphLabel, plp);
+        SegmentedView paragraphSeg = new SegmentedView(host, p, Typography.PARA_LABELS,
+                currentParagraph[0], index -> {
+                    currentParagraph[0] = index;
+                    store.setParagraphSpacing(index);
+                    applyPreview[0].run();
+                });
+        LinearLayout.LayoutParams pglp = Ui.matchWrap();
+        pglp.topMargin = Ui.dp(host, 8);
+        card.addView(paragraphSeg, pglp);
+
+        TextView indentLabel = Widgets.sectionLabel(host, p, "首行缩进");
+        LinearLayout.LayoutParams illp = Ui.matchWrap();
+        illp.topMargin = Ui.dp(host, 12);
+        card.addView(indentLabel, illp);
+        SegmentedView indentSeg = new SegmentedView(host, p, new String[]{"0 字符", "2 字符"},
+                currentIndent[0] >= 2 ? 1 : 0, index -> {
+                    currentIndent[0] = index == 0 ? 0 : 2;
+                    store.setFirstLineIndent(currentIndent[0]);
+                    applyPreview[0].run();
+                });
+        LinearLayout.LayoutParams iglp = Ui.matchWrap();
+        iglp.topMargin = Ui.dp(host, 8);
+        card.addView(indentSeg, iglp);
+
+        TextView fontLabel = Widgets.sectionLabel(host, p, "正文字体");
+        LinearLayout.LayoutParams fllp = Ui.matchWrap();
+        fllp.topMargin = Ui.dp(host, 12);
+        card.addView(fontLabel, fllp);
+        SegmentedView fontSeg = new SegmentedView(host, p, Typography.FONT_LABELS,
+                currentFont[0], index -> {
+                    currentFont[0] = index;
+                    store.setFontFamily(index);
+                    applyPreview[0].run();
+                });
+        LinearLayout.LayoutParams fglp = Ui.matchWrap();
+        fglp.topMargin = Ui.dp(host, 8);
+        card.addView(fontSeg, fglp);
+
+        LinearLayout previewBox = Ui.column(host);
+        previewBox.setPadding(Ui.dp(host, 14), Ui.dp(host, 12), Ui.dp(host, 14), Ui.dp(host, 12));
+        LinearLayout.LayoutParams pblp = Ui.matchWrap();
+        pblp.topMargin = Ui.dp(host, 12);
+        card.addView(previewBox, pblp);
+
+        final TextView preview = Ui.text(host, "", currentSize[0], p.onSurface, 500);
+        previewBox.addView(preview, Ui.matchWrap());
+
+        applyPreview[0] = () -> {
+            int[] colors = previewColors(selectedPaper[0]);
+            previewBox.setBackground(Ui.rounded(colors[0], Ui.dp(host, 16)));
+            preview.setTextColor(colors[1]);
+            preview.setTypeface(Ui.typeface(Typography.fontFamily(currentFont[0]), 500));
+            preview.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, currentSize[0]);
+            preview.setLineSpacing(0, currentSpacing[0]);
+            int indentPx = Typography.indentPx(host, currentIndent[0], currentSize[0]);
+            int paraPx = Typography.paragraphExtraPx(host, currentParagraph[0]);
+            String sample = "字里行间，皆是远方。\n\n每一个故事，都值得被认真写下。";
+            preview.setText(Typography.format(sample, indentPx, paraPx));
+        };
+        applyPreview[0].run();
 
         card.addView(divider(Ui.dp(host, 16), Ui.dp(host, 14)));
 

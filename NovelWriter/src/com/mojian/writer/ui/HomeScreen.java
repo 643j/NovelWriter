@@ -44,10 +44,18 @@ public class HomeScreen {
     private final boolean grid;
 
     private LinearLayout shelfContainer;
+    private TextView shelfCountChip;
+    private TextView sortButtonLabel;
+    private TextView filterButtonLabel;
+    private ImageView filterIcon;
+    private LinearLayout filterButton;
     private EditText searchField;
     private ImageView clearSearch;
     private LinearLayout fab;
     private String query = "";
+    private int sortMode;
+    private int filterStatus;
+    private String filterGenre = "";
     private final Handler searchHandler = new Handler(Looper.getMainLooper());
     private Runnable searchRunnable;
 
@@ -57,6 +65,9 @@ public class HomeScreen {
         this.p = host.palette();
         this.twoPane = Ui.twoPane(host);
         this.grid = twoPane && Ui.twoColumnBooks(host);
+        this.sortMode = store.getShelfSort();
+        this.filterStatus = store.getShelfFilterStatus();
+        this.filterGenre = store.getShelfFilterGenre();
     }
 
     public View build() {
@@ -449,18 +460,98 @@ public class HomeScreen {
         return card;
     }
 
+    private LinearLayout buildShelfToolButton(boolean sort) {
+        LinearLayout pill = Ui.row(host);
+        pill.setGravity(Gravity.CENTER);
+        pill.setMinimumHeight(Ui.dp(host, 36));
+        pill.setPadding(Ui.dp(host, 10), 0, Ui.dp(host, 12), 0);
+        pill.setBackground(Ui.selectable(p.surfaceContainer, Ui.dp(host, 999), p.ripple));
+        pill.setClickable(true);
+        pill.setFocusable(true);
+        ImageView icon = Widgets.icon(host,
+                sort ? R.drawable.ic_sort : R.drawable.ic_filter, p.onSurfaceVariant, 15);
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                Ui.dp(host, 15), Ui.dp(host, 15));
+        ilp.setMarginEnd(Ui.dp(host, 6));
+        pill.addView(icon, ilp);
+        TextView label = Ui.text(host, "", 12, p.onSurfaceVariant, 600);
+        label.setSingleLine(true);
+        pill.addView(label);
+        if (sort) {
+            sortButtonLabel = label;
+            pill.setOnClickListener(v -> showSortSheet());
+        } else {
+            filterButton = pill;
+            filterIcon = icon;
+            filterButtonLabel = label;
+            pill.setOnClickListener(v -> showFilterSheet());
+        }
+        return pill;
+    }
+
+    private boolean filtersActive() {
+        return filterStatus >= 0 || (filterGenre != null && !filterGenre.isEmpty());
+    }
+
+    private String filterSummary() {
+        boolean hasStatus = filterStatus >= 0;
+        boolean hasGenre = filterGenre != null && !filterGenre.isEmpty();
+        if (hasStatus && hasGenre) return "2 项";
+        if (hasStatus) return Book.statusLabel(filterStatus);
+        if (hasGenre) return filterGenre;
+        return "";
+    }
+
+    private void updateShelfToolbar() {
+        if (shelfCountChip != null) {
+            int total = store.getBooks().size();
+            int visible = store.getBooksFilteredSorted(sortMode, filterStatus, filterGenre).size();
+            shelfCountChip.setText(filtersActive()
+                    ? visible + " / " + total + " 部" : total + " 部");
+        }
+        if (sortButtonLabel != null) {
+            int safeSort = Math.max(Store.SORT_EDITED, Math.min(Store.SORT_STATUS, sortMode));
+            sortButtonLabel.setText("排序 · " + Store.SORT_LABELS[safeSort]);
+        }
+        if (filterButtonLabel != null) {
+            String summary = filterSummary();
+            filterButtonLabel.setText(summary.isEmpty() ? "筛选" : "筛选 · " + summary);
+            boolean active = filtersActive();
+            filterButtonLabel.setTextColor(active ? p.onPrimaryContainer : p.onSurfaceVariant);
+            if (filterIcon != null) {
+                filterIcon.setColorFilter(active ? p.onPrimaryContainer : p.onSurfaceVariant);
+            }
+            if (filterButton != null) {
+                filterButton.setBackground(Ui.selectable(
+                        active ? p.primaryContainer : p.surfaceContainer,
+                        Ui.dp(host, 999), p.ripple));
+            }
+        }
+    }
+
     private View buildShelfSection() {
         LinearLayout section = Ui.column(host);
 
         LinearLayout header = Ui.row(host);
         header.addView(Ui.serif(host, "我的书架", 20, p.onSurface, 700));
-        TextView countChip = Widgets.chip(host, store.getBooks().size() + " 部",
+        shelfCountChip = Widgets.chip(host, store.getBooks().size() + " 部",
                 p.surfaceHigh, p.onSurfaceVariant);
         LinearLayout.LayoutParams cclp = Ui.wrapWrap();
         cclp.setMarginStart(Ui.dp(host, 10));
-        header.addView(countChip, cclp);
+        header.addView(shelfCountChip, cclp);
         header.addView(Ui.spacer(host));
         section.addView(header, Ui.matchWrap());
+
+        // Sort / filter toolbar.
+        LinearLayout toolbar = Ui.row(host);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.addView(buildShelfToolButton(true), Ui.wrapWrap());
+        LinearLayout.LayoutParams ftlp = Ui.wrapWrap();
+        ftlp.setMarginStart(Ui.dp(host, 8));
+        toolbar.addView(buildShelfToolButton(false), ftlp);
+        LinearLayout.LayoutParams tlp = Ui.matchWrap();
+        tlp.topMargin = Ui.dp(host, 10);
+        section.addView(toolbar, tlp);
 
         // Search field.
         LinearLayout searchBox = Ui.row(host);
@@ -526,27 +617,36 @@ public class HomeScreen {
     private void renderBooks() {
         if (shelfContainer == null) return;
         shelfContainer.removeAllViews();
-        List<Book> all = store.getBooksSorted();
-        if (all.isEmpty()) {
+        updateShelfToolbar();
+        int totalBooks = store.getBooks().size();
+        if (totalBooks == 0) {
+            if (fab != null) fab.setVisibility(View.VISIBLE);
             shelfContainer.addView(Widgets.emptyState(host, p, R.drawable.ic_menu_book,
                     "书架还是空的", "写下第一个故事，让灵感有处安放。", "新建作品",
                     this::showNewBookSheet));
             return;
         }
 
+        List<Book> visible = store.getBooksFilteredSorted(sortMode, filterStatus, filterGenre);
         String q = query.trim();
         // Keep the FAB out of the way while browsing search results, especially
         // on 320dp phones where it would cover the first matching chapter.
         if (fab != null) fab.setVisibility(q.isEmpty() ? View.VISIBLE : View.GONE);
+        if (visible.isEmpty()) {
+            shelfContainer.addView(Widgets.emptyState(host, p, R.drawable.ic_filter,
+                    "没有符合筛选条件的作品", "换一个筛选条件，或清除筛选查看全部作品。", "清除筛选",
+                    this::clearShelfFilters));
+            return;
+        }
         if (q.isEmpty()) {
-            renderShelfBooks(all);
+            renderShelfBooks(visible);
             return;
         }
 
         List<Book> bookHits = new ArrayList<>();
         List<SearchHit> chapterHits = new ArrayList<>();
         int totalChapterHits = 0;
-        for (Book b : all) {
+        for (Book b : visible) {
             if (contains(b.title, q) || contains(b.genre, q) || contains(b.description, q)) {
                 bookHits.add(b);
             }
@@ -612,6 +712,182 @@ public class HomeScreen {
                 shelfContainer.addView(buildBookCard(bookHits.get(i), false), lp);
             }
         }
+    }
+
+    private void clearShelfFilters() {
+        filterStatus = -1;
+        filterGenre = "";
+        store.setShelfFilterStatus(-1);
+        store.setShelfFilterGenre("");
+        renderBooks();
+    }
+
+    private void showSortSheet() {
+        LinearLayout content = Ui.column(host);
+        content.setPadding(Ui.dp(host, 22), Ui.dp(host, 4), Ui.dp(host, 22), Ui.dp(host, 18));
+        content.addView(Ui.serif(host, "书架排序", 22, p.onSurface, 700), Ui.matchWrap());
+        TextView sub = Ui.text(host, "选择书架上作品的排列方式。", 13, p.onSurfaceVariant, 500);
+        LinearLayout.LayoutParams slp = Ui.matchWrap();
+        slp.topMargin = Ui.dp(host, 4);
+        content.addView(sub, slp);
+
+        final android.app.Dialog[] holder = new android.app.Dialog[1];
+        for (int i = 0; i < Store.SORT_LABELS.length; i++) {
+            final int index = i;
+            boolean selected = index == sortMode;
+            LinearLayout row = Ui.row(host);
+            row.setPadding(Ui.dp(host, 12), Ui.dp(host, 11), Ui.dp(host, 12), Ui.dp(host, 11));
+            row.setBackground(Ui.selectable(selected ? p.primaryContainer : Color.TRANSPARENT,
+                    Ui.dp(host, 16), p.ripple));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setOnClickListener(v -> {
+                sortMode = index;
+                store.setShelfSort(index);
+                if (holder[0] != null) holder[0].dismiss();
+                renderBooks();
+            });
+
+            LinearLayout texts = Ui.column(host);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            texts.addView(Ui.text(host, Store.SORT_LABELS[index], 15,
+                    selected ? p.onPrimaryContainer : p.onSurface, 600));
+            TextView desc = Ui.text(host, Store.SORT_DESCRIPTIONS[index], 12,
+                    selected ? Theme.alpha(p.onPrimaryContainer, 0.72f) : p.onSurfaceVariant, 500);
+            LinearLayout.LayoutParams dlp = Ui.wrapWrap();
+            dlp.topMargin = Ui.dp(host, 2);
+            texts.addView(desc, dlp);
+            row.addView(texts, tlp);
+
+            if (selected) {
+                row.addView(Widgets.icon(host, R.drawable.ic_check, p.onPrimaryContainer, 18));
+            }
+            LinearLayout.LayoutParams rlp = Ui.matchWrap();
+            rlp.topMargin = Ui.dp(host, i == 0 ? 14 : 4);
+            content.addView(row, rlp);
+        }
+        holder[0] = host.showSheet(content);
+    }
+
+    private void showFilterSheet() {
+        final int[] selectedStatus = {filterStatus};
+        final String[] selectedGenre = {filterGenre == null ? "" : filterGenre};
+
+        LinearLayout content = Ui.column(host);
+        content.setPadding(Ui.dp(host, 22), Ui.dp(host, 4), Ui.dp(host, 22), Ui.dp(host, 20));
+        content.addView(Ui.serif(host, "筛选书架", 22, p.onSurface, 700), Ui.matchWrap());
+        TextView sub = Ui.text(host, "按连载状态或作品类型缩小书架范围。", 13, p.onSurfaceVariant, 500);
+        LinearLayout.LayoutParams slp = Ui.matchWrap();
+        slp.topMargin = Ui.dp(host, 4);
+        content.addView(sub, slp);
+
+        TextView statusLabel = Widgets.sectionLabel(host, p, "连载状态");
+        LinearLayout.LayoutParams stlp = Ui.matchWrap();
+        stlp.topMargin = Ui.dp(host, 16);
+        content.addView(statusLabel, stlp);
+
+        final String[] statusLabels = {"全部", "连载中", "已完结", "暂停中"};
+        final int[] statusValues = {-1, Book.STATUS_ONGOING, Book.STATUS_COMPLETED, Book.STATUS_PAUSED};
+        final TextView[] statusViews = new TextView[statusLabels.length];
+        LinearLayout statusRow = Ui.row(host);
+        LinearLayout.LayoutParams srlp = Ui.matchWrap();
+        srlp.topMargin = Ui.dp(host, 8);
+        for (int i = 0; i < statusLabels.length; i++) {
+            final int index = i;
+            TextView tv = Ui.text(host, statusLabels[i], 12, p.onSurfaceVariant, 600);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(Ui.dp(host, 4), Ui.dp(host, 10), Ui.dp(host, 4), Ui.dp(host, 10));
+            tv.setClickable(true);
+            tv.setFocusable(true);
+            tv.setOnClickListener(v -> {
+                selectedStatus[0] = statusValues[index];
+                for (int k = 0; k < statusViews.length; k++) {
+                    styleGenre(statusViews[k], statusValues[k] == selectedStatus[0]);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.setMarginStart(Ui.dp(host, 6));
+            statusRow.addView(tv, lp);
+            statusViews[i] = tv;
+        }
+        content.addView(statusRow, srlp);
+
+        TextView genreLabel = Widgets.sectionLabel(host, p, "作品类型");
+        LinearLayout.LayoutParams glp = Ui.matchWrap();
+        glp.topMargin = Ui.dp(host, 16);
+        content.addView(genreLabel, glp);
+
+        final String[] genreOptions = {"全部", "都市", "悬疑", "科幻", "奇幻", "言情", "治愈", "其他"};
+        final TextView[] genreViews = new TextView[genreOptions.length];
+        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
+            LinearLayout row = Ui.row(host);
+            LinearLayout.LayoutParams rlp = Ui.matchWrap();
+            rlp.topMargin = Ui.dp(host, 8);
+            for (int col = 0; col < 4; col++) {
+                final int idx = rowIndex * 4 + col;
+                TextView tv = Ui.text(host, genreOptions[idx], 12, p.onSurfaceVariant, 600);
+                tv.setGravity(Gravity.CENTER);
+                tv.setPadding(Ui.dp(host, 4), Ui.dp(host, 10), Ui.dp(host, 4), Ui.dp(host, 10));
+                tv.setClickable(true);
+                tv.setFocusable(true);
+                tv.setOnClickListener(v -> {
+                    selectedGenre[0] = idx == 0 ? "" : genreOptions[idx];
+                    for (int k = 0; k < genreViews.length; k++) {
+                        boolean selected = (k == 0 && selectedGenre[0].isEmpty())
+                                || genreOptions[k].equals(selectedGenre[0]);
+                        styleGenre(genreViews[k], selected);
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (col > 0) lp.setMarginStart(Ui.dp(host, 6));
+                row.addView(tv, lp);
+                genreViews[idx] = tv;
+            }
+            content.addView(row, rlp);
+        }
+        for (int i = 0; i < statusViews.length; i++) {
+            styleGenre(statusViews[i], statusValues[i] == selectedStatus[0]);
+        }
+        for (int i = 0; i < genreViews.length; i++) {
+            boolean selected = (i == 0 && selectedGenre[0].isEmpty())
+                    || genreOptions[i].equals(selectedGenre[0]);
+            styleGenre(genreViews[i], selected);
+        }
+
+        LinearLayout buttons = Ui.row(host);
+        buttons.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        LinearLayout.LayoutParams blp = Ui.matchWrap();
+        blp.topMargin = Ui.dp(host, 18);
+        LinearLayout reset = Widgets.buttonText(host, p, "重置");
+        LinearLayout apply = Widgets.buttonFilled(host, p, "应用筛选", 0);
+        LinearLayout.LayoutParams rlp = Ui.wrapWrap();
+        rlp.setMarginEnd(Ui.dp(host, 8));
+        buttons.addView(reset, rlp);
+        buttons.addView(apply, Ui.wrapWrap());
+        content.addView(buttons, blp);
+
+        final android.app.Dialog dialog = host.showSheet(content);
+        reset.setOnClickListener(v -> {
+            selectedStatus[0] = -1;
+            selectedGenre[0] = "";
+            for (int i = 0; i < statusViews.length; i++) {
+                styleGenre(statusViews[i], statusValues[i] == -1);
+            }
+            for (int i = 0; i < genreViews.length; i++) {
+                styleGenre(genreViews[i], i == 0);
+            }
+        });
+        apply.setOnClickListener(v -> {
+            filterStatus = selectedStatus[0];
+            filterGenre = selectedGenre[0];
+            store.setShelfFilterStatus(filterStatus);
+            store.setShelfFilterGenre(filterGenre);
+            dialog.dismiss();
+            renderBooks();
+        });
     }
 
     private void renderShelfBooks(List<Book> filtered) {
@@ -808,6 +1084,8 @@ public class HomeScreen {
         card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);
+        card.setContentDescription(book.displayTitle() + " · " + book.statusLabel()
+                + " · " + Ui.formatNumber(book.wordCount()) + " 字");
         if (gridMode) {
             card.setLayoutParams(new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 130)));
@@ -857,8 +1135,8 @@ public class HomeScreen {
         LinearLayout bottom = Ui.row(host);
         LinearLayout.LayoutParams blp = Ui.matchWrap();
         blp.topMargin = Ui.dp(host, gridMode ? 2 : 5);
-        TextView updated = Ui.text(host, book.chapters.size() + " 章 · "
-                + Ui.formatRelativeTime(book.updatedAt), 11, p.outline, 500);
+        TextView updated = Ui.text(host, book.chapters.size() + " 章 · " + book.statusLabel()
+                + " · " + Ui.formatRelativeTime(book.updatedAt), 11, p.outline, 500);
         bottom.addView(updated, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         ImageView more = Widgets.iconButton(host, R.drawable.ic_more, p.onSurfaceVariant, p.ripple);
         more.setPadding(Ui.dp(host, 6), Ui.dp(host, 6), Ui.dp(host, 6), Ui.dp(host, 6));
@@ -945,6 +1223,40 @@ public class HomeScreen {
             styleGenre(genreViews[i], i == 0);
         }
 
+        TextView statusLabel = Widgets.sectionLabel(host, p, "连载状态");
+        LinearLayout.LayoutParams stllp = Ui.matchWrap();
+        stllp.topMargin = Ui.dp(host, 16);
+        content.addView(statusLabel, stllp);
+
+        final int[] selectedStatus = {Book.STATUS_ONGOING};
+        final TextView[] statusViews = new TextView[Book.STATUS_LABELS.length];
+        LinearLayout statusRow = Ui.row(host);
+        LinearLayout.LayoutParams srlp = Ui.matchWrap();
+        srlp.topMargin = Ui.dp(host, 8);
+        for (int i = 0; i < Book.STATUS_LABELS.length; i++) {
+            final int idx = i;
+            TextView tv = Ui.text(host, Book.STATUS_LABELS[idx], 13, p.onSurfaceVariant, 600);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(Ui.dp(host, 6), Ui.dp(host, 10), Ui.dp(host, 6), Ui.dp(host, 10));
+            tv.setClickable(true);
+            tv.setFocusable(true);
+            tv.setOnClickListener(v -> {
+                selectedStatus[0] = idx;
+                for (int k = 0; k < statusViews.length; k++) {
+                    styleGenre(statusViews[k], k == selectedStatus[0]);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) lp.setMarginStart(Ui.dp(host, 8));
+            statusRow.addView(tv, lp);
+            statusViews[idx] = tv;
+        }
+        for (int i = 0; i < statusViews.length; i++) {
+            styleGenre(statusViews[i], i == 0);
+        }
+        content.addView(statusRow, srlp);
+
         TextView descLabel = Widgets.sectionLabel(host, p, "一句话简介");
         LinearLayout.LayoutParams dllp = Ui.matchWrap();
         dllp.topMargin = Ui.dp(host, 16);
@@ -979,8 +1291,15 @@ public class HomeScreen {
             }
             String genre = GENRES[selectedGenre[0]];
             String desc = descField.getText().toString().trim();
-            Book book = store.createBook(name, genre, desc);
+            Book book = store.createBook(name, genre, desc, selectedStatus[0]);
             Chapter first = store.createChapter(book);
+            // A brand-new book should always be visible when the user returns.
+            sortMode = Store.SORT_EDITED;
+            filterStatus = -1;
+            filterGenre = "";
+            store.setShelfSort(sortMode);
+            store.setShelfFilterStatus(-1);
+            store.setShelfFilterGenre("");
             dialog.dismiss();
             host.openEditor(book.id, first.id);
             host.snack("新作品已创建，开始写第一章吧");

@@ -5,14 +5,23 @@ import java.util.List;
 
 /** A novel in the user's bookshelf. */
 public class Book {
+    public static final int STATUS_ONGOING = 0;
+    public static final int STATUS_COMPLETED = 1;
+    public static final int STATUS_PAUSED = 2;
+    public static final String[] STATUS_LABELS = {"连载中", "已完结", "暂停中"};
+
     public String id;
     public String title;
     public String genre;
     public String description;
     public int coverStyle;
+    public int status = STATUS_ONGOING;
     public long createdAt;
     public long updatedAt;
     public List<Chapter> chapters = new ArrayList<>();
+    public List<OutlineScene> outline = new ArrayList<>();
+    public List<SettingItem> settingItems = new ArrayList<>();
+    public List<BookVersion> versions = new ArrayList<>();
 
     public Book() {
     }
@@ -56,5 +65,17 @@ public class Book {
     public String displayTitle() {
         if (title == null || title.trim().isEmpty()) return "未命名作品";
         return title.trim();
+    }
+
+    public String statusLabel() {
+        return statusLabel(status);
+    }
+
+    public static int clampStatus(int status) {
+        return Math.max(STATUS_ONGOING, Math.min(STATUS_PAUSED, status));
+    }
+
+    public static String statusLabel(int status) {
+        return STATUS_LABELS[clampStatus(status)];
     }
 }
