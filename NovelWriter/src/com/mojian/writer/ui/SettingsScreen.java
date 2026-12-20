@@ -1,6 +1,7 @@
 package com.mojian.writer.ui;
 
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.view.Gravity;
 import android.view.View;
@@ -141,14 +142,18 @@ public class SettingsScreen {
         card.setPadding(Ui.dp(host, 18), Ui.dp(host, 17), Ui.dp(host, 18), Ui.dp(host, 18));
 
         card.addView(Ui.text(host, "主题模式", 15, p.onSurface, 600), Ui.matchWrap());
-        TextView themeSub = Ui.text(host, "跟随系统、浅色或深色", 12, p.onSurfaceVariant, 500);
+        TextView themeSub = Ui.text(host, themeModeSummary(store.getThemeMode()),
+                12, p.onSurfaceVariant, 500);
         LinearLayout.LayoutParams tslp = Ui.wrapWrap();
         tslp.topMargin = Ui.dp(host, 3);
         card.addView(themeSub, tslp);
 
         SegmentedView themeSeg = new SegmentedView(host, p,
-                new String[]{"跟随系统", "浅色", "深色"}, store.getThemeMode(), index -> {
+                new String[]{"跟随系统", "浅色", "深色"},
+                new int[]{R.drawable.ic_auto, R.drawable.ic_sun, R.drawable.ic_moon},
+                store.getThemeMode(), index -> {
                     store.setThemeMode(index);
+                    themeSub.setText(themeModeSummary(index));
                     host.applyThemeChange();
                 });
         LinearLayout.LayoutParams tlp = Ui.matchWrap();
@@ -225,6 +230,14 @@ public class SettingsScreen {
         psub.topMargin = Ui.dp(host, 8);
         card.addView(paperSub, psub);
         return card;
+    }
+
+    private String themeModeSummary(int mode) {
+        if (mode == 1) return "始终使用浅色外观";
+        if (mode == 2) return "始终使用深色外观";
+        boolean systemDark = (host.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        return systemDark ? "跟随系统 · 当前为深色" : "跟随系统 · 当前为浅色";
     }
 
     private int[] previewColors(int style) {
@@ -397,7 +410,7 @@ public class SettingsScreen {
 
         LinearLayout titles = Ui.column(host);
         titles.addView(Ui.serif(host, "墨笺", 22, p.onSurface, 700));
-        TextView version = Ui.text(host, "版本 1.0.0 · Material Design 3", 12, p.onSurfaceVariant, 500);
+        TextView version = Ui.text(host, "版本 1.1.0 · Material Design 3", 12, p.onSurfaceVariant, 500);
         LinearLayout.LayoutParams vlp = Ui.wrapWrap();
         vlp.topMargin = Ui.dp(host, 3);
         titles.addView(version, vlp);

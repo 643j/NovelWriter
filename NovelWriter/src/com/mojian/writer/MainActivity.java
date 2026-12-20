@@ -2,6 +2,8 @@ package com.mojian.writer;
 
 import android.app.Activity;
 import android.app.Dialog;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
@@ -10,6 +12,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -45,6 +48,10 @@ public class MainActivity extends Activity {
     private static final String STATE_BOOK = "book";
     private static final String STATE_CHAPTER = "chapter";
 
+    /** Let the segmented-control pill start gliding before the theme dissolves. */
+    private static final long THEME_PILL_LEAD_MS = 150L;
+    private static final long THEME_FADE_MS = 300L;
+
     private Store store;
     private Theme.Palette p;
     private FrameLayout root;
@@ -52,6 +59,12 @@ public class MainActivity extends Activity {
     private EditorScreen currentEditor;
     private View activeSnackbar;
     private int snackToken;
+
+    private int themeTransitionToken;
+    private Runnable pendingThemeTransition;
+    private View themeSnapshotOverlay;
+    private Bitmap themeSnapshotBitmap;
+    private boolean themeTransitionRendering;
 
     private int currentTab = TAB_HOME;
     private int screen = SCREEN_TABS;
@@ -127,6 +140,13 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onDestroy() {
+        cancelPendingThemeTransition();
+        clearThemeOverlay();
+        super.onDestroy();
+    }
+
+    @Override
     public void onBackPressed() {
         if (currentEditor != null) {
             currentEditor.handleBack();
@@ -146,6 +166,10 @@ public class MainActivity extends Activity {
 
     private void render() {
         if (root == null) return;
+        if (!themeTransitionRendering) {
+            cancelPendingThemeTransition();
+            clearThemeOverlay();
+        }
         root.removeAllViews();
         activeSnackbar = null;
         currentEditor = null;
@@ -233,7 +257,7 @@ public class MainActivity extends Activity {
 
         rail.addView(Ui.spacer(this));
 
-        TextView version = Ui.text(this, "v1.0", 10, p.outline, 600);
+        TextView version = Ui.text(this, "v1.1", 10, p.outline, 600);
         rail.addView(version);
         return rail;
     }
@@ -393,7 +417,100 @@ public class MainActivity extends Activity {
     }
 
     public void applyThemeChange() {
-        render();
+        if (root == null) return;
+        Theme.Palette next = Theme.current(this, store.getThemeMode());
+        // "跟随系统" and the matching explicit mode share a palette. Let the
+        // selection pill glide without needlessly rebuilding the screen.
+        if (next.dark == p.dark) return;
+
+        cancelPendingThemeTransition();
+        final int token = themeTransitionToken;
+        pendingThemeTransition = () -> {
+            pendingThemeTransition = null;
+            if (token != themeTransitionToken || root == null) return;
+            performThemeTransition();
+        };
+        root.postDelayed(pendingThemeTransition, THEME_PILL_LEAD_MS);
+    }
+
+    private void performThemeTransition() {
+        clearThemeOverlay();
+        Bitmap snapshot = captureScreen();
+        themeTransitionRendering = true;
+        try {
+            render();
+        } finally {
+            themeTransitionRendering = false;
+        }
+        if (snapshot != null && root != null) {
+            crossfadeTheme(snapshot);
+        } else if (snapshot != null) {
+            snapshot.recycle();
+        }
+    }
+
+    private Bitmap captureScreen() {
+        if (root == null) return null;
+        int width = root.getWidth();
+        int height = root.getHeight();
+        if (width <= 0 || height <= 0) return null;
+        try {
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            root.draw(canvas);
+            return bitmap;
+        } catch (RuntimeException | OutOfMemoryError e) {
+            return null;
+        }
+    }
+
+    private void crossfadeTheme(final Bitmap snapshot) {
+        final ImageView overlay = new ImageView(this);
+        overlay.setImageBitmap(snapshot);
+        overlay.setScaleType(ImageView.ScaleType.FIT_XY);
+        overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(overlay);
+        themeSnapshotOverlay = overlay;
+        themeSnapshotBitmap = snapshot;
+        overlay.setAlpha(1f);
+        overlay.animate()
+                .alpha(0f)
+                .setDuration(THEME_FADE_MS)
+                .setInterpolator(new DecelerateInterpolator(1.4f))
+                .withEndAction(() -> {
+                    if (themeSnapshotOverlay == overlay) {
+                        if (overlay.getParent() == root) root.removeView(overlay);
+                        themeSnapshotOverlay = null;
+                    }
+                    if (themeSnapshotBitmap == snapshot) {
+                        themeSnapshotBitmap = null;
+                    }
+                    if (!snapshot.isRecycled()) snapshot.recycle();
+                })
+                .start();
+    }
+
+    private void cancelPendingThemeTransition() {
+        if (pendingThemeTransition != null && root != null) {
+            root.removeCallbacks(pendingThemeTransition);
+        }
+        pendingThemeTransition = null;
+        themeTransitionToken++;
+    }
+
+    private void clearThemeOverlay() {
+        if (themeSnapshotOverlay != null) {
+            themeSnapshotOverlay.animate().cancel();
+            if (root != null && themeSnapshotOverlay.getParent() == root) {
+                root.removeView(themeSnapshotOverlay);
+            }
+            themeSnapshotOverlay = null;
+        }
+        if (themeSnapshotBitmap != null) {
+            if (!themeSnapshotBitmap.isRecycled()) themeSnapshotBitmap.recycle();
+            themeSnapshotBitmap = null;
+        }
     }
 
     public void applyEditorSystemBars(int color, boolean lightBackground) {

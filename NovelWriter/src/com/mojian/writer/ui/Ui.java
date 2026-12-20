@@ -104,6 +104,15 @@ public final class Ui {
         return ripple(rounded(color, radiusPx), rippleColor);
     }
 
+    /** Ripple-only background whose mask clips the feedback to a rounded pill. */
+    public static Drawable rippleMask(int rippleColor, float radiusPx) {
+        GradientDrawable mask = new GradientDrawable();
+        mask.setShape(GradientDrawable.RECTANGLE);
+        mask.setCornerRadius(radiusPx);
+        mask.setColor(Color.WHITE);
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), null, mask);
+    }
+
     public static Drawable circleRipple(int rippleColor) {
         GradientDrawable mask = new GradientDrawable();
         mask.setShape(GradientDrawable.OVAL);
