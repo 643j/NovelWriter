@@ -93,7 +93,7 @@ public class WorkbenchScreen {
 
         FrameLayout scrollInner = new FrameLayout(host);
         contentColumn = Ui.column(host);
-        int avail = Ui.screenWidthPx(host);
+        int avail = Ui.screenWidthPx(host) - (Ui.useRail(host) ? Ui.dp(host, 88) : 0);
         int contentW = Math.min(Ui.dp(host, 1320), avail);
         int padH = twoPane ? Ui.dp(host, 32) : Ui.dp(host, 20);
         contentColumn.setPadding(padH, Ui.dp(host, 8), padH, Ui.dp(host, 104));
@@ -116,8 +116,8 @@ public class WorkbenchScreen {
         bar.setBackgroundColor(p.background);
 
         ImageView back = Widgets.iconButton(host, R.drawable.ic_arrow_back, p.onSurface,
-                p.ripple, "返回作品");
-        back.setOnClickListener(v -> host.openBook(bookId));
+                p.ripple, "返回");
+        back.setOnClickListener(v -> host.closeBook());
         bar.addView(back);
 
         LinearLayout titles = Ui.column(host);
@@ -1017,13 +1017,14 @@ public class WorkbenchScreen {
         content.addView(sub, slp);
 
         final Dialog[] holder = new Dialog[1];
-        ScrollView scroll = new ScrollView(host);
+        Widgets.MaxHeightScrollView scroll = new Widgets.MaxHeightScrollView(host);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setMaxHeight(Math.min(Ui.dp(host, 330), Ui.screenHeightPx(host) / 2));
         LinearLayout list = Ui.column(host);
         scroll.addView(list, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        int maxH = Math.min(Ui.dp(host, 330), Ui.screenHeightPx(host) / 2);
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, maxH);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         scrollLp.topMargin = Ui.dp(host, 10);
         content.addView(scroll, scrollLp);
 

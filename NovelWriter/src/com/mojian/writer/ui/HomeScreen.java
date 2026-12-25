@@ -1218,15 +1218,8 @@ public class HomeScreen {
     }
 
     private void styleGenre(TextView tv, boolean selected) {
-        if (selected) {
-            tv.setBackground(Ui.selectable(p.primaryContainer, Ui.dp(host, 12),
-                    Theme.alpha(p.onPrimaryContainer, 0.14f)));
-            tv.setTextColor(p.onPrimaryContainer);
-            tv.setTypeface(Ui.typeface("sans-serif", 700));
-        } else {
-            tv.setBackground(Ui.selectable(p.surfaceHigh, Ui.dp(host, 12), p.ripple));
-            tv.setTextColor(p.onSurfaceVariant);
-            tv.setTypeface(Ui.typeface("sans-serif", 600));
-        }
+        tv.setBackground(Ui.choiceBackground(host, p, selected, 12));
+        tv.setTextColor(selected ? p.onPrimaryContainer : p.onSurfaceVariant);
+        tv.setTypeface(Ui.typeface("sans-serif", selected ? 700 : 600));
     }
 }

@@ -3,6 +3,7 @@ package com.mojian.writer;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -62,6 +63,7 @@ public class MainActivity extends Activity {
     private static final String STATE_BOOK = "book";
     private static final String STATE_CHAPTER = "chapter";
     private static final String STATE_WORKBENCH_TAB = "workbench_tab";
+    private static final String STATE_BOOK_ORIGIN_TAB = "book_origin_tab";
     private static final String STATE_EDITOR_FROM_WORKBENCH = "editor_from_workbench";
     private static final int REQ_IMPORT_BACKUP = 4401;
 
@@ -114,6 +116,11 @@ public class MainActivity extends Activity {
     private Bitmap transitionBitmap;
 
     @Override
+    protected void attachBaseContext(Context newBase) {
+        super.attachBaseContext(Ui.wrapPhonePortraitContext(newBase));
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = new Store(this);
@@ -128,6 +135,7 @@ public class MainActivity extends Activity {
             currentChapterId = savedInstanceState.getString(STATE_CHAPTER);
             currentWorkbenchTab = savedInstanceState.getInt(STATE_WORKBENCH_TAB,
                     WorkbenchScreen.TAB_OUTLINE);
+            bookOriginTab = savedInstanceState.getInt(STATE_BOOK_ORIGIN_TAB, TAB_HOME);
             editorFromWorkbench = savedInstanceState.getBoolean(
                     STATE_EDITOR_FROM_WORKBENCH, false);
         }
@@ -176,6 +184,7 @@ public class MainActivity extends Activity {
         outState.putString(STATE_BOOK, currentBookId);
         outState.putString(STATE_CHAPTER, currentChapterId);
         outState.putInt(STATE_WORKBENCH_TAB, currentWorkbenchTab);
+        outState.putInt(STATE_BOOK_ORIGIN_TAB, bookOriginTab);
         outState.putBoolean(STATE_EDITOR_FROM_WORKBENCH, editorFromWorkbench);
     }
 
@@ -260,7 +269,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (screen == SCREEN_WORKBENCH) {
-            openBook(currentBookId);
+            closeBook();
             return;
         }
         if (screen == SCREEN_BOOK) {
@@ -308,16 +317,6 @@ public class MainActivity extends Activity {
             return;
         }
 
-        if (screen == SCREEN_WORKBENCH) {
-            WorkbenchScreen workbench = new WorkbenchScreen(this, currentBookId, currentWorkbenchTab);
-            View workbenchView = workbench.build();
-            root.addView(workbenchView, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            applySystemBars(p.background, !p.dark);
-            Motion.screenEnter(workbenchView, 1);
-            return;
-        }
-
         if (useRail) {
             LinearLayout shell = Ui.row(this);
             shell.setGravity(Gravity.TOP);
@@ -360,6 +359,8 @@ public class MainActivity extends Activity {
                 cancelCoverArrival();
                 Motion.screenEnter(content, 1);
             }
+        } else if (screen == SCREEN_WORKBENCH) {
+            content = new WorkbenchScreen(this, currentBookId, currentWorkbenchTab).build();
         } else {
             switch (currentTab) {
                 case TAB_STATS:
@@ -403,7 +404,8 @@ public class MainActivity extends Activity {
         blp.bottomMargin = Ui.dp(this, 20);
         rail.addView(badge, blp);
 
-        int activeTab = screen == SCREEN_BOOK ? TAB_HOME : currentTab;
+        int activeTab = (screen == SCREEN_BOOK || screen == SCREEN_WORKBENCH)
+                ? bookOriginTab : currentTab;
         rail.addView(railItem(R.drawable.ic_menu_book, "书架", TAB_HOME, activeTab == TAB_HOME));
         rail.addView(railItem(R.drawable.ic_bar_chart, "统计", TAB_STATS, activeTab == TAB_STATS));
         rail.addView(railItem(R.drawable.ic_settings, "设置", TAB_SETTINGS, activeTab == TAB_SETTINGS));

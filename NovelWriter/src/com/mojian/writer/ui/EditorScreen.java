@@ -1069,6 +1069,7 @@ public class EditorScreen {
         LinearLayout content = Ui.column(host);
         content.setPadding(Ui.dp(host, 22), Ui.dp(host, 4), Ui.dp(host, 22), Ui.dp(host, 20));
 
+        final Dialog[] holder = new Dialog[1];
         LinearLayout header = Ui.row(host);
         header.addView(Ui.serif(host, "章节目录", 22, p.onSurface, 700));
         TextView count = Widgets.chip(host, book.chapters.size() + " 章",
@@ -1076,19 +1077,26 @@ public class EditorScreen {
         LinearLayout.LayoutParams clp = Ui.wrapWrap();
         clp.setMarginStart(Ui.dp(host, 10));
         header.addView(count, clp);
+        header.addView(Ui.spacer(host));
+        ImageView closeToc = Widgets.iconButton(host, R.drawable.ic_close, p.onSurfaceVariant,
+                p.ripple, "关闭章节目录");
+        closeToc.setOnClickListener(v -> {
+            if (holder[0] != null) holder[0].dismiss();
+        });
+        header.addView(closeToc, Ui.wrapWrap());
         content.addView(header, Ui.matchWrap());
 
-        ScrollView scroll = new ScrollView(host);
+        Widgets.MaxHeightScrollView scroll = new Widgets.MaxHeightScrollView(host);
+        scroll.setVerticalScrollBarEnabled(false);
+        int maxListHeight = Math.min(Ui.dp(host, 360), (int) (Ui.screenHeightPx(host) * 0.44f));
+        scroll.setMaxHeight(maxListHeight);
         LinearLayout list = Ui.column(host);
         scroll.addView(list, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        int maxListHeight = Math.min(Ui.dp(host, 360), Ui.screenHeightPx(host) / 2);
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, maxListHeight);
-        scrollLp.topMargin = Ui.dp(host, 12);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scrollLp.topMargin = Ui.dp(host, 8);
         content.addView(scroll, scrollLp);
-
-        Dialog[] holder = new Dialog[1];
         for (int i = 0; i < book.chapters.size(); i++) {
             Chapter c = book.chapters.get(i);
             boolean active = c.id.equals(chapterId);
@@ -1151,7 +1159,17 @@ public class EditorScreen {
         LinearLayout content = Ui.column(host);
         content.setPadding(Ui.dp(host, 20), Ui.dp(host, 4), Ui.dp(host, 20), Ui.dp(host, 16));
 
-        content.addView(Ui.serif(host, "插入设定引用", 20, p.onSurface, 700), Ui.matchWrap());
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout refHeader = Ui.row(host);
+        refHeader.addView(Ui.serif(host, "插入设定引用", 20, p.onSurface, 700),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView closeRef = Widgets.iconButton(host, R.drawable.ic_close, p.onSurfaceVariant,
+                p.ripple, "关闭设定引用");
+        closeRef.setOnClickListener(v -> {
+            if (holder[0] != null) holder[0].dismiss();
+        });
+        refHeader.addView(closeRef, Ui.wrapWrap());
+        content.addView(refHeader, Ui.matchWrap());
         TextView sub = Ui.text(host, "点选人物、地点或世界观条目，名称会插入到当前光标处。",
                 12, p.onSurfaceVariant, 500);
         sub.setLineSpacing(0, 1.2f);
@@ -1175,17 +1193,16 @@ public class EditorScreen {
         final int[] filter = {-1};
         final TextView[] chipViews = new TextView[filters.length];
 
-        ScrollView scroll = new ScrollView(host);
-        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        Widgets.MaxHeightScrollView scroll = new Widgets.MaxHeightScrollView(host);
+        int refMaxH = Math.min(Ui.dp(host, 280), (int) (Ui.screenHeightPx(host) * 0.36f));
+        scroll.setMaxHeight(refMaxH);
         LinearLayout list = Ui.column(host);
         scroll.addView(list, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 180));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         scrollLp.topMargin = Ui.dp(host, 10);
         content.addView(scroll, scrollLp);
-
-        final Dialog[] holder = new Dialog[1];
         final Runnable[] renderList = new Runnable[1];
         renderList[0] = () -> {
             List<SettingItem> items = new ArrayList<>();
@@ -1251,10 +1268,7 @@ public class EditorScreen {
                     list.addView(row, Ui.matchWrap());
                 }
             }
-            int maxH = Math.min(Ui.dp(host, 280), (int) (Ui.screenHeightPx(host) * 0.36f));
-            scrollLp.height = items.isEmpty()
-                    ? Ui.dp(host, 96) : Math.min(maxH, Ui.dp(host, items.size() * 62));
-            scroll.setLayoutParams(scrollLp);
+
         };
 
         for (int i = 0; i < filters.length; i++) {
@@ -1284,8 +1298,7 @@ public class EditorScreen {
     }
 
     private void styleRefChip(TextView chip, boolean selected) {
-        chip.setBackground(Ui.selectable(selected ? p.primaryContainer : p.surfaceContainer,
-                Ui.dp(host, Ui.RADIUS_CHIP), p.ripple));
+        chip.setBackground(Ui.choiceBackground(host, p, selected, Ui.RADIUS_CHIP));
         chip.setTextColor(selected ? p.onPrimaryContainer : p.onSurfaceVariant);
         chip.setTypeface(Ui.typeface("sans-serif", selected ? 700 : 600));
         chip.setSelected(selected);
@@ -1458,7 +1471,17 @@ public class EditorScreen {
         LinearLayout content = Ui.column(host);
         content.setPadding(Ui.dp(host, 22), Ui.dp(host, 4), Ui.dp(host, 22), Ui.dp(host, 20));
 
-        content.addView(Ui.serif(host, "查找与替换", 22, p.onSurface, 700), Ui.matchWrap());
+        final Dialog[] holder = new Dialog[1];
+        LinearLayout findHeader = Ui.row(host);
+        findHeader.addView(Ui.serif(host, "查找与替换", 22, p.onSurface, 700),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView closeFind = Widgets.iconButton(host, R.drawable.ic_close, p.onSurfaceVariant,
+                p.ripple, "关闭查找与替换");
+        closeFind.setOnClickListener(v -> {
+            if (holder[0] != null) holder[0].dismiss();
+        });
+        findHeader.addView(closeFind, Ui.wrapWrap());
+        content.addView(findHeader, Ui.matchWrap());
         TextView sub = Ui.text(host, "在当前章节正文中查找，或一次替换全部匹配内容。",
                 13, p.onSurfaceVariant, 500);
         LinearLayout.LayoutParams slp = Ui.matchWrap();
@@ -1488,7 +1511,6 @@ public class EditorScreen {
         ilp.topMargin = Ui.dp(host, 12);
         content.addView(info, ilp);
 
-        final Dialog[] holder = new Dialog[1];
         Runnable updateCount = () -> {
             String find = findField.getText().toString();
             if (find.isEmpty()) {
@@ -1720,15 +1742,15 @@ public class EditorScreen {
         pslp.topMargin = Ui.dp(host, 8);
         controls.addView(papers, pslp);
 
-        ScrollView scroll = new ScrollView(host);
+        Widgets.MaxHeightScrollView scroll = new Widgets.MaxHeightScrollView(host);
         scroll.setFillViewport(false);
         scroll.setVerticalScrollBarEnabled(false);
-        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        int maxH = Math.min(Ui.dp(host, 540), (int) (Ui.screenHeightPx(host) * 0.60f));
+        scroll.setMaxHeight(maxH);
         scroll.addView(controls, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        int maxH = Math.min(Ui.dp(host, 520), (int) (Ui.screenHeightPx(host) * 0.60f));
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(Ui.dp(host, 200), maxH));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         scrollLp.topMargin = Ui.dp(host, 8);
         content.addView(scroll, scrollLp);
 

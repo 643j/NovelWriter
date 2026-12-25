@@ -40,6 +40,7 @@ public class SegmentedView extends LinearLayout {
     private final List<TextView> labels = new ArrayList<>();
     private final List<ImageView> icons = new ArrayList<>();
     private final Paint indicatorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint indicatorStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final ArgbEvaluator argbEvaluator = new ArgbEvaluator();
 
     private int selected;
@@ -64,10 +65,14 @@ public class SegmentedView extends LinearLayout {
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(Ui.dp(context, 4), Ui.dp(context, 4), Ui.dp(context, 4), Ui.dp(context, 4));
-        setBackground(Ui.rounded(palette.surfaceHigh, Ui.dp(context, 16)));
+        setBackground(Ui.roundedStroke(palette.surfaceContainer,
+                Theme.alpha(palette.outlineVariant, 0.80f), Ui.dp(context, 1), Ui.dp(context, 16)));
         setClipToOutline(true);
         indicatorPaint.setStyle(Paint.Style.FILL);
         indicatorPaint.setColor(palette.primaryContainer);
+        indicatorStrokePaint.setStyle(Paint.Style.STROKE);
+        indicatorStrokePaint.setStrokeWidth(Ui.dp(context, 1));
+        indicatorStrokePaint.setColor(Theme.alpha(palette.primary, 0.30f));
 
         boolean hasIcons = iconRes != null && iconRes.length == texts.length;
         for (int i = 0; i < texts.length; i++) {
@@ -268,6 +273,9 @@ public class SegmentedView extends LinearLayout {
         float radius = Ui.dp(getContext(), 10);
         indicatorPaint.setColor(palette.primaryContainer);
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, indicatorPaint);
+        float inset = indicatorStrokePaint.getStrokeWidth() * 0.5f;
+        canvas.drawRoundRect(left + inset, top + inset, right - inset, bottom - inset,
+                radius, radius, indicatorStrokePaint);
     }
 
     @Override

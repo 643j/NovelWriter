@@ -13,9 +13,11 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.MotionEvent;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.EditText;
+import android.widget.ScrollView;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -30,6 +32,55 @@ import java.util.function.IntConsumer;
 /** Reusable Material Design 3 style widgets built on framework views. */
 public final class Widgets {
     private Widgets() {}
+
+    /**
+     * ScrollView that wraps its content up to a maximum height instead of
+     * reserving blank space when there are only a few rows. Also respects a
+     * tighter parent bound (for example when the IME resizes the window).
+     */
+    public static class MaxHeightScrollView extends ScrollView {
+        private int maxHeightPx = Integer.MAX_VALUE;
+
+        public MaxHeightScrollView(Context c) {
+            super(c);
+            setOverScrollMode(View.OVER_SCROLL_NEVER);
+        }
+
+        public void setMaxHeight(int maxHeightPx) {
+            this.maxHeightPx = Math.max(1, maxHeightPx);
+            requestLayout();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            if (maxHeightPx != Integer.MAX_VALUE) {
+                int mode = MeasureSpec.getMode(heightMeasureSpec);
+                int size = MeasureSpec.getSize(heightMeasureSpec);
+                if (mode == MeasureSpec.EXACTLY) {
+                    if (size > maxHeightPx) {
+                        heightMeasureSpec = MeasureSpec.makeMeasureSpec(maxHeightPx, MeasureSpec.EXACTLY);
+                    }
+                } else if (mode == MeasureSpec.AT_MOST) {
+                    heightMeasureSpec = MeasureSpec.makeMeasureSpec(
+                            Math.min(size, maxHeightPx), MeasureSpec.AT_MOST);
+                } else {
+                    heightMeasureSpec = MeasureSpec.makeMeasureSpec(maxHeightPx, MeasureSpec.AT_MOST);
+                }
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        }
+    }
+
+    private static boolean containsVerticalScroll(View view) {
+        if (view instanceof ScrollView) return true;
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (containsVerticalScroll(group.getChildAt(i))) return true;
+            }
+        }
+        return false;
+    }
 
     // ------------------------------------------------------------- Surfaces
 
@@ -370,11 +421,16 @@ public final class Widgets {
             if (onConfirm != null) onConfirm.run();
         });
 
-        int cardW = Math.max(Ui.dp(activity, 280), Math.min(
-                Ui.screenWidthPx(activity) - Ui.dp(activity, 48), Ui.dp(activity, 400)));
-        outer.addView(card, new FrameLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        int cardW = Math.min(Ui.screenWidthPx(activity) - Ui.dp(activity, 48), Ui.dp(activity, 400));
+        MaxHeightScrollView cardScroll = new MaxHeightScrollView(activity);
+        cardScroll.setVerticalScrollBarEnabled(false);
+        card.setClickable(true);
+        cardScroll.addView(card, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        outer.addView(cardScroll, new FrameLayout.LayoutParams(
+                Math.max(1, cardW), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         d.setContentView(outer);
-        configureCenteredDialog(activity, d, 400);
+        configureCenteredDialog(activity, d, outer, cardScroll);
         d.show();
     }
 
@@ -430,55 +486,119 @@ public final class Widgets {
             if (onResult != null) onResult.accept(value);
         });
 
-        int cardW = Math.max(Ui.dp(activity, 280), Math.min(
-                Ui.screenWidthPx(activity) - Ui.dp(activity, 48), Ui.dp(activity, 400)));
-        outer.addView(card, new FrameLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        int cardW = Math.min(Ui.screenWidthPx(activity) - Ui.dp(activity, 48), Ui.dp(activity, 400));
+        MaxHeightScrollView cardScroll = new MaxHeightScrollView(activity);
+        cardScroll.setVerticalScrollBarEnabled(false);
+        card.setClickable(true);
+        cardScroll.addView(card, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        outer.addView(cardScroll, new FrameLayout.LayoutParams(
+                Math.max(1, cardW), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         d.setContentView(outer);
-        configureCenteredDialog(activity, d, 400);
+        configureCenteredDialog(activity, d, outer, cardScroll);
         d.show();
     }
 
-    private static void configureCenteredDialog(Activity activity, Dialog d, int maxWidthDp) {
+    private static void configureCenteredDialog(Activity activity, Dialog d, FrameLayout outer,
+                                                View content) {
+        content.setClickable(true);
+        outer.setOnClickListener(v -> d.dismiss());
+        outer.setClickable(true);
+        outer.setBackgroundColor(Theme.alpha(Color.BLACK, 0.42f));
         Window w = d.getWindow();
         if (w == null) return;
-        // Same window mode as showSheet (MATCH_PARENT window width + inner card
-        // width) so dim and transparent background behave consistently.
+        // Full-screen window with its own scrim: a WRAP_CONTENT window ends at
+        // the card edge and never receives outside taps, while explicit scrim
+        // colour also dims reliably in hosted Android runtimes.
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
         WindowManager.LayoutParams lp = w.getAttributes();
         lp.width = WindowManager.LayoutParams.MATCH_PARENT;
-        lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
-        lp.gravity = Gravity.CENTER;
-        lp.dimAmount = 0.42f;
-        lp.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+        lp.height = WindowManager.LayoutParams.MATCH_PARENT;
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+        lp.dimAmount = 0f;
+        lp.flags &= ~WindowManager.LayoutParams.FLAG_DIM_BEHIND;
         w.setAttributes(lp);
+        d.setCanceledOnTouchOutside(true);
     }
 
     public static Dialog showSheet(Activity activity, Theme.Palette p, View content) {
-        Dialog d = new Dialog(activity);
+        final Dialog d = new Dialog(activity);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         boolean wide = Ui.useRail(activity);
 
-        FrameLayout outer = new FrameLayout(activity);
+        final FrameLayout outer = new FrameLayout(activity);
+        outer.setBackgroundColor(Theme.alpha(Color.BLACK, 0.42f));
         int side = wide ? Ui.dp(activity, 24) : 0;
         int bottom = wide ? Ui.dp(activity, 24) : 0;
-        outer.setPadding(side, 0, side, bottom);
+        int topScrim = Ui.dp(activity, wide ? 24 : 40);
+        outer.setPadding(side, topScrim, side, bottom);
 
-        LinearLayout panel = Ui.column(activity);
-        float radius = Ui.dp(activity, 28);
-        panel.setBackground(wide ? Ui.rounded(p.surfaceContainer, radius)
+        final LinearLayout panel = Ui.column(activity);
+        float radius = Ui.dp(activity, Ui.RADIUS_SHEET);
+        panel.setBackground(wide
+                ? Ui.rounded(p.surfaceContainer, radius)
                 : Ui.roundedTop(p.surfaceContainer, radius));
         panel.setElevation(Ui.dp(activity, 8));
         panel.setClipToOutline(true);
+        panel.setClickable(true);
+        // Consume taps on the sheet itself so they never reach the scrim.
+        panel.setOnClickListener(v -> {});
 
+        // Give the drag handle a real touch target and make it draggable.
+        FrameLayout handleBox = new FrameLayout(activity);
         View handle = new View(activity);
         handle.setBackground(Ui.rounded(Theme.alpha(p.onSurfaceVariant, 0.38f), Ui.dp(activity, 2)));
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(Ui.dp(activity, 34), Ui.dp(activity, 4));
-        hlp.gravity = Gravity.CENTER_HORIZONTAL;
-        hlp.topMargin = Ui.dp(activity, 10);
-        hlp.bottomMargin = Ui.dp(activity, 4);
-        panel.addView(handle, hlp);
-        panel.addView(content, Ui.matchWrap());
+        FrameLayout.LayoutParams handleLp = new FrameLayout.LayoutParams(
+                Ui.dp(activity, 34), Ui.dp(activity, 4), Gravity.CENTER);
+        handleBox.addView(handle, handleLp);
+        handleBox.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        handleBox.setOnTouchListener(new View.OnTouchListener() {
+            private float downY;
+            private boolean dragging;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downY = event.getRawY();
+                        dragging = false;
+                        panel.animate().cancel();
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        float dy = Math.max(0f, event.getRawY() - downY);
+                        if (dy > Ui.dp(activity, 6)) dragging = true;
+                        panel.setTranslationY(dy);
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (event.getActionMasked() == MotionEvent.ACTION_UP
+                                && panel.getTranslationY() > Ui.dp(activity, 80)) {
+                            d.dismiss();
+                        } else {
+                            panel.animate().translationY(0f).setDuration(160L).start();
+                        }
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        });
+        panel.addView(handleBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(activity, 24)));
+
+        View body = content;
+        if (!containsVerticalScroll(content)) {
+            MaxHeightScrollView bodyScroll = new MaxHeightScrollView(activity);
+            bodyScroll.setVerticalScrollBarEnabled(false);
+            bodyScroll.setMaxHeight(Math.min(Ui.dp(activity, 680),
+                    (int) (Ui.screenHeightPx(activity) * 0.78f)));
+            bodyScroll.addView(content, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            body = bodyScroll;
+        }
+        panel.addView(body, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         int panelWidth = wide
                 ? Math.min(Ui.dp(activity, 520), Ui.screenWidthPx(activity) - side * 2)
@@ -488,17 +608,20 @@ public final class Widgets {
         plp.gravity = wide ? (Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL) : Gravity.BOTTOM;
         outer.addView(panel, plp);
 
+        outer.setClickable(true);
+        outer.setOnClickListener(v -> d.dismiss());
+
         d.setContentView(outer);
         Window w = d.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.width = WindowManager.LayoutParams.MATCH_PARENT;
-            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
-            lp.gravity = Gravity.BOTTOM;
-            lp.dimAmount = 0.42f;
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            lp.height = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.gravity = Gravity.TOP | Gravity.START;
+            lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
+            lp.dimAmount = 0f;
+            lp.flags &= ~WindowManager.LayoutParams.FLAG_DIM_BEHIND;
             w.setAttributes(lp);
         }
         d.setCanceledOnTouchOutside(true);

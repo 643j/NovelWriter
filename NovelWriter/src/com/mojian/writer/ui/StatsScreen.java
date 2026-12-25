@@ -200,8 +200,8 @@ public class StatsScreen {
         adjust.setPadding(Ui.dp(host, 10), 0, Ui.dp(host, 10), 0);
         adjust.setGravity(Gravity.CENTER);
         adjust.setMinimumHeight(Ui.dp(host, 40));
-        adjust.setBackground(Ui.selectable(Color.TRANSPARENT, Ui.dp(host, Ui.RADIUS_BUTTON),
-                Theme.alpha(p.onPrimaryContainer, 0.12f)));
+        adjust.setBackground(Ui.selectable(Theme.alpha(p.onPrimaryContainer, 0.10f),
+                Ui.dp(host, Ui.RADIUS_BUTTON), Theme.alpha(p.onPrimaryContainer, 0.16f)));
         adjust.setClickable(true);
         adjust.setOnClickListener(v -> host.showTab(MainActivity.TAB_SETTINGS));
 
@@ -216,6 +216,17 @@ public class StatsScreen {
             alrp.setMarginStart(Ui.dp(host, 6));
             chipRow.addView(adjust, alrp);
             info.addView(chipRow, crlp);
+        } else if (Ui.screenWidthDp(host) >= 370) {
+            LinearLayout chipRow = Ui.row(host);
+            LinearLayout.LayoutParams crlp = Ui.wrapWrap();
+            crlp.topMargin = Ui.dp(host, 10);
+            TextView doneChip = Widgets.chip(host, "已完成 " + percent + "%",
+                    Theme.alpha(p.onPrimaryContainer, 0.12f), p.onPrimaryContainer);
+            chipRow.addView(doneChip);
+            LinearLayout.LayoutParams alrp = Ui.wrapWrap();
+            alrp.setMarginStart(Ui.dp(host, 8));
+            chipRow.addView(adjust, alrp);
+            info.addView(chipRow, crlp);
         } else {
             TextView doneChip = Widgets.chip(host, "已完成 " + percent + "%",
                     Theme.alpha(p.onPrimaryContainer, 0.12f), p.onPrimaryContainer);
@@ -223,7 +234,7 @@ public class StatsScreen {
             dclp.topMargin = Ui.dp(host, 10);
             info.addView(doneChip, dclp);
             LinearLayout.LayoutParams alrp = Ui.wrapWrap();
-            alrp.topMargin = Ui.dp(host, 4);
+            alrp.topMargin = Ui.dp(host, 6);
             info.addView(adjust, alrp);
         }
 

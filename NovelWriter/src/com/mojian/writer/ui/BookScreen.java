@@ -222,6 +222,16 @@ public class BookScreen {
         info.addView(descView, dlp);
         card.addView(top, Ui.matchWrap());
 
+        TextView metaView = Ui.text(host,
+                Ui.formatNumber(book.wordCount()) + " 字 · 最近更新 "
+                        + Ui.formatRelativeTime(book.updatedAt),
+                12, p.onSurfaceVariant, 500);
+        metaView.setSingleLine(true);
+        metaView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams mlp = Ui.matchWrap();
+        mlp.topMargin = Ui.dp(host, 12);
+        card.addView(metaView, mlp);
+
         LinearLayout buttons = Ui.row(host);
         LinearLayout.LayoutParams blp = Ui.matchWrap();
         blp.topMargin = Ui.dp(host, 16);
@@ -586,15 +596,8 @@ public class BookScreen {
     }
 
     private void styleGenre(TextView tv, boolean selected) {
-        if (selected) {
-            tv.setBackground(Ui.selectable(p.primaryContainer, Ui.dp(host, 12),
-                    Theme.alpha(p.onPrimaryContainer, 0.14f)));
-            tv.setTextColor(p.onPrimaryContainer);
-            tv.setTypeface(Ui.typeface("sans-serif", 700));
-        } else {
-            tv.setBackground(Ui.selectable(p.surfaceHigh, Ui.dp(host, 12), p.ripple));
-            tv.setTextColor(p.onSurfaceVariant);
-            tv.setTypeface(Ui.typeface("sans-serif", 600));
-        }
+        tv.setBackground(Ui.choiceBackground(host, p, selected, 12));
+        tv.setTextColor(selected ? p.onPrimaryContainer : p.onSurfaceVariant);
+        tv.setTypeface(Ui.typeface("sans-serif", selected ? 700 : 600));
     }
 }

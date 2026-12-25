@@ -2,6 +2,7 @@ package com.mojian.writer.ui;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
@@ -33,6 +34,34 @@ public final class Ui {
     public static final int RADIUS_FAB = 16;
 
     private Ui() {}
+
+    /**
+     * ARLinux runs Android apps with a desktop-friendly density (usually 240dpi).
+     * On a 1080x2400 phone held upright that turns a 393–411dp phone screen into
+     * a 720dp tablet canvas: tiny physical text, undersized touch targets and a
+     * Navigation Rail. For tall, phone-shaped portrait displays that report such
+     * a low density, give this app a phone density (~411dp wide); landscape
+     * desktop windows and normal Android phones keep their system density.
+     */
+    public static Context wrapPhonePortraitContext(Context base) {
+        DisplayMetrics dm = base.getResources().getDisplayMetrics();
+        Configuration current = base.getResources().getConfiguration();
+        boolean tallPhonePortrait = dm.widthPixels >= 900
+                && dm.heightPixels >= Math.round(dm.widthPixels * 1.65f);
+        if (!tallPhonePortrait || dm.densityDpi <= 0 || dm.densityDpi > 280) {
+            return base;
+        }
+        int targetDpi = Math.round(dm.widthPixels * 160f / 411f);
+        Configuration config = new Configuration(current);
+        config.densityDpi = targetDpi;
+        float density = targetDpi / 160f;
+        config.screenWidthDp = Math.round(dm.widthPixels / density);
+        config.screenHeightDp = Math.round(dm.heightPixels / density);
+        config.smallestScreenWidthDp = Math.min(config.screenWidthDp, config.screenHeightDp);
+        config.screenLayout = (config.screenLayout & ~Configuration.SCREENLAYOUT_SIZE_MASK)
+                | Configuration.SCREENLAYOUT_SIZE_NORMAL;
+        return base.createConfigurationContext(config);
+    }
 
     public static int dp(Context c, float value) {
         return Math.round(value * c.getResources().getDisplayMetrics().density);
@@ -149,6 +178,23 @@ public final class Ui {
         mask.setShape(GradientDrawable.OVAL);
         mask.setColor(Color.WHITE);
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), null, mask);
+    }
+
+    /**
+     * Selectable filter/form chip surface with a visible boundary in neutral
+     * themes (notably graphite, where primaryContainer and surfaceHigh are close).
+     */
+    public static Drawable choiceBackground(Context c, Theme.Palette p, boolean selected,
+                                            float radiusDp) {
+        float r = Ui.dp(c, radiusDp);
+        if (selected) {
+            return ripple(roundedStroke(p.primaryContainer,
+                    Theme.alpha(p.primary, p.dark ? 0.55f : 0.50f), dp(c, 1.5f), r),
+                    Theme.alpha(p.onPrimaryContainer, 0.14f));
+        }
+        int fill = p.dark ? p.surfaceHigh : p.surfaceLow;
+        return ripple(roundedStroke(fill, Theme.alpha(p.outline, p.dark ? 0.35f : 0.24f),
+                dp(c, 1f), r), p.ripple);
     }
 
     public static ColorStateList stateList(int checkedColor, int normalColor) {
