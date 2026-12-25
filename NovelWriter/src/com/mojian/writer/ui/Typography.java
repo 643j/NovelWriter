@@ -42,12 +42,16 @@ public final class Typography {
         }
     }
 
-    /** Extra leading in scaled pixels; compact / comfortable / loose. */
+    /**
+     * Extra paragraph-end spacing in scaled pixels; compact / comfortable / loose.
+     * Applied only after a paragraph's final line (never to wrapped lines):
+     * 0 / 4 / 8 sp is ~0 / 0.15 / 0.3 line at default reading sizes (<= 0.8 line).
+     */
     public static int paragraphExtraSp(int mode) {
         switch (clampParagraph(mode)) {
             case PARA_COMPACT: return 0;
-            case PARA_COMFORTABLE: return 3;
-            default: return 7;
+            case PARA_COMFORTABLE: return 4;
+            default: return 8;
         }
     }
 
@@ -78,9 +82,11 @@ public final class Typography {
                     sb.setSpan(new FirstLineIndentSpan(indentPx), start, end,
                             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
-                if (paragraphExtraPx > 0) {
-                    // Attaching the span to the last character of the paragraph
-                    // adds the extra descent only to that paragraph's last line.
+                boolean blankLineFollows = newline >= 0 && newline + 1 < length
+                        && sb.charAt(newline + 1) == '\n';
+                if (paragraphExtraPx > 0 && !blankLineFollows) {
+                    // Skip extra gap when the manuscript already uses a blank
+                    // line (\n\n) between paragraphs, avoiding double spacing.
                     sb.setSpan(new ParagraphSpacingSpan(paragraphExtraPx), end - 1, end,
                             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }

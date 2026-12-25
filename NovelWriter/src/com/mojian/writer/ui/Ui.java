@@ -24,6 +24,14 @@ import java.util.Locale;
 
 /** Small drawing / typography helpers shared by the hand-built Material UI. */
 public final class Ui {
+    public static final int RADIUS_CARD = 20;
+    public static final int RADIUS_CARD_SMALL = 16;
+    public static final int RADIUS_BUTTON = 14;
+    public static final int RADIUS_CHIP = 8;
+    public static final int RADIUS_INPUT = 16;
+    public static final int RADIUS_SHEET = 24;
+    public static final int RADIUS_FAB = 16;
+
     private Ui() {}
 
     public static int dp(Context c, float value) {
@@ -77,6 +85,21 @@ public final class Ui {
     public static GradientDrawable roundedStroke(int fill, int stroke, float strokeWidthPx, float radiusPx) {
         GradientDrawable gd = rounded(fill, radiusPx);
         gd.setStroke(Math.max(1, Math.round(strokeWidthPx)), stroke);
+        return gd;
+    }
+
+    public static GradientDrawable circle(int color) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.OVAL);
+        gd.setColor(color);
+        return gd;
+    }
+
+    public static GradientDrawable dashedRounded(int fill, int stroke, float strokeWidthPx,
+                                                 float dashWidthPx, float dashGapPx,
+                                                 float radiusPx) {
+        GradientDrawable gd = rounded(fill, radiusPx);
+        gd.setStroke(Math.max(1, Math.round(strokeWidthPx)), stroke, dashWidthPx, dashGapPx);
         return gd;
     }
 

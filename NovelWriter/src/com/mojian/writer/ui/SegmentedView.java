@@ -64,7 +64,7 @@ public class SegmentedView extends LinearLayout {
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(Ui.dp(context, 4), Ui.dp(context, 4), Ui.dp(context, 4), Ui.dp(context, 4));
-        setBackground(Ui.rounded(palette.surfaceHighest, Ui.dp(context, 999)));
+        setBackground(Ui.rounded(palette.surfaceHigh, Ui.dp(context, 16)));
         setClipToOutline(true);
         indicatorPaint.setStyle(Paint.Style.FILL);
         indicatorPaint.setColor(palette.primaryContainer);
@@ -78,7 +78,7 @@ public class SegmentedView extends LinearLayout {
             segment.setMinimumHeight(Ui.dp(context, 40));
             segment.setClickable(true);
             segment.setFocusable(true);
-            segment.setBackground(Ui.rippleMask(palette.ripple, Ui.dp(context, 999)));
+            segment.setBackground(Ui.rippleMask(palette.ripple, Ui.dp(context, 12)));
             segment.setOnClickListener(v -> select(index, true));
             segment.setOnTouchListener(this::onSegmentTouch);
 
@@ -97,7 +97,8 @@ public class SegmentedView extends LinearLayout {
                 icons.add(null);
             }
 
-            TextView tv = Ui.text(context, texts[i], 13f, palette.onSurfaceVariant, 500);
+            TextView tv = Ui.text(context, texts[i], texts.length >= 4 ? 12f : 13f,
+                    palette.onSurfaceVariant, 500);
             tv.setGravity(Gravity.CENTER);
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
@@ -264,7 +265,7 @@ public class SegmentedView extends LinearLayout {
         float right = a.getRight() + (b.getRight() - a.getRight()) * fraction;
         float top = a.getTop() + (b.getTop() - a.getTop()) * fraction;
         float bottom = a.getBottom() + (b.getBottom() - a.getBottom()) * fraction;
-        float radius = Math.max(0f, (bottom - top) / 2f);
+        float radius = Ui.dp(getContext(), 10);
         indicatorPaint.setColor(palette.primaryContainer);
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, indicatorPaint);
     }

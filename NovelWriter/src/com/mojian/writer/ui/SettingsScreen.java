@@ -7,6 +7,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.app.Dialog;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -18,6 +19,7 @@ import com.mojian.writer.R;
 import com.mojian.writer.data.Store;
 
 import java.util.Locale;
+import java.util.function.IntConsumer;
 
 /** App preferences: theme, typography defaults, daily goal, data and about. */
 public class SettingsScreen {
@@ -25,6 +27,17 @@ public class SettingsScreen {
     private final Store store;
     private final Theme.Palette p;
     private final boolean twoPane;
+
+    // Shared draft state so 正文排版 and 默认纸张 live in separate cards while
+    // sharing one fixed-height live preview.
+    private int draftFontSize;
+    private float draftLineSpacing;
+    private int draftParagraph;
+    private int draftIndent;
+    private int draftFont;
+    private int draftPaper;
+    private FrameLayout previewBox;
+    private TextView previewText;
 
     public SettingsScreen(MainActivity host) {
         this.host = host;
@@ -34,6 +47,13 @@ public class SettingsScreen {
     }
 
     public View build() {
+        draftFontSize = store.getFontSize();
+        draftLineSpacing = store.getLineSpacing();
+        draftParagraph = store.getParagraphSpacing();
+        draftIndent = store.getFirstLineIndent();
+        draftFont = store.getFontFamily();
+        draftPaper = store.getPaperStyle();
+
         FrameLayout root = new FrameLayout(host);
         root.setBackgroundColor(p.background);
 
@@ -55,7 +75,7 @@ public class SettingsScreen {
         int avail = Ui.screenWidthPx(host) - (Ui.useRail(host) ? Ui.dp(host, 88) : 0);
         int contentW = Math.min(Ui.dp(host, 1320), avail);
         int padH = twoPane ? Ui.dp(host, 32) : Ui.dp(host, 20);
-        content.setPadding(padH, Ui.dp(host, 8), padH, Ui.dp(host, 40));
+        content.setPadding(padH, Ui.dp(host, 8), padH, Ui.dp(host, 48));
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
                 contentW, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -63,7 +83,10 @@ public class SettingsScreen {
         scroll.addView(scrollInner, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        View appearance = section("外观", buildAppearanceCard());
+        View theme = section("主题", buildThemeCard());
+        View color = section("配色", buildColorCard());
+        View typography = section("正文排版", buildTypographyCard());
+        View paper = section("默认纸张", buildPaperCard());
         View writing = section("写作", buildWritingCard());
         View data = section("数据", buildDataCard());
         View about = section("关于", buildAboutCard());
@@ -74,38 +97,40 @@ public class SettingsScreen {
             LinearLayout left = Ui.column(host);
             LinearLayout right = Ui.column(host);
             LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.5f);
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.52f);
             LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.5f);
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.48f);
             rlp.setMarginStart(Ui.dp(host, 24));
             columns.addView(left, llp);
             columns.addView(right, rlp);
             content.addView(columns, Ui.matchWrap());
 
-            left.addView(appearance, Ui.matchWrap());
-            LinearLayout.LayoutParams wlp = Ui.matchWrap();
-            wlp.topMargin = Ui.dp(host, 20);
-            left.addView(writing, wlp);
+            left.addView(theme, Ui.matchWrap());
+            addWithTopMargin(left, color, 18);
+            addWithTopMargin(left, typography, 18);
+            addWithTopMargin(left, paper, 18);
 
-            right.addView(data, Ui.matchWrap());
-            LinearLayout.LayoutParams alp = Ui.matchWrap();
-            alp.topMargin = Ui.dp(host, 20);
-            right.addView(about, alp);
+            right.addView(writing, Ui.matchWrap());
+            addWithTopMargin(right, data, 18);
+            addWithTopMargin(right, about, 18);
         } else {
-            content.addView(appearance, Ui.matchWrap());
-            LinearLayout.LayoutParams wlp = Ui.matchWrap();
-            wlp.topMargin = Ui.dp(host, 20);
-            content.addView(writing, wlp);
-            LinearLayout.LayoutParams dlp = Ui.matchWrap();
-            dlp.topMargin = Ui.dp(host, 20);
-            content.addView(data, dlp);
-            LinearLayout.LayoutParams alp = Ui.matchWrap();
-            alp.topMargin = Ui.dp(host, 20);
-            content.addView(about, alp);
+            content.addView(theme, Ui.matchWrap());
+            addWithTopMargin(content, color, 18);
+            addWithTopMargin(content, typography, 18);
+            addWithTopMargin(content, paper, 18);
+            addWithTopMargin(content, writing, 18);
+            addWithTopMargin(content, data, 18);
+            addWithTopMargin(content, about, 18);
         }
 
         root.addView(page);
         return root;
+    }
+
+    private void addWithTopMargin(LinearLayout parent, View child, int topMarginDp) {
+        LinearLayout.LayoutParams lp = Ui.matchWrap();
+        lp.topMargin = Ui.dp(host, topMarginDp);
+        parent.addView(child, lp);
     }
 
     private View buildTopBar() {
@@ -139,10 +164,14 @@ public class SettingsScreen {
         return box;
     }
 
-    private View buildAppearanceCard() {
+    private LinearLayout cardBody() {
         LinearLayout card = Widgets.card(host, p);
-        card.setPadding(Ui.dp(host, 18), Ui.dp(host, 17), Ui.dp(host, 18), Ui.dp(host, 18));
+        card.setPadding(Ui.dp(host, 18), Ui.dp(host, 16), Ui.dp(host, 18), Ui.dp(host, 18));
+        return card;
+    }
 
+    private View buildThemeCard() {
+        LinearLayout card = cardBody();
         card.addView(Ui.text(host, "主题模式", 15, p.onSurface, 600), Ui.matchWrap());
         TextView themeSub = Ui.text(host, themeModeSummary(store.getThemeMode()),
                 12, p.onSurfaceVariant, 500);
@@ -150,223 +179,305 @@ public class SettingsScreen {
         tslp.topMargin = Ui.dp(host, 3);
         card.addView(themeSub, tslp);
 
-        SegmentedView themeSeg = new SegmentedView(host, p,
-                new String[]{"跟随系统", "浅色", "深色"},
-                new int[]{R.drawable.ic_auto, R.drawable.ic_sun, R.drawable.ic_moon},
-                store.getThemeMode(), index -> {
+        LinearLayout dropdown = dropdownRow("主题模式",
+                new String[]{"跟随系统", "浅色", "深色"}, store.getThemeMode(), null, index -> {
                     store.setThemeMode(index);
                     themeSub.setText(themeModeSummary(index));
                     host.applyThemeChange();
                 });
-        LinearLayout.LayoutParams tlp = Ui.matchWrap();
-        tlp.topMargin = Ui.dp(host, 10);
-        card.addView(themeSeg, tlp);
+        addWithTopMargin(card, dropdown, 12);
+        return card;
+    }
 
-        card.addView(divider(Ui.dp(host, 16), Ui.dp(host, 14)));
-
-        card.addView(Ui.text(host, "配色方案", 15, p.onSurface, 600), Ui.matchWrap());
+    private View buildColorCard() {
+        LinearLayout card = cardBody();
         final int[] selectedScheme = {Theme.clampScheme(store.getColorScheme())};
         TextView schemeSub = Ui.text(host, schemeSummary(selectedScheme[0]),
                 12, p.onSurfaceVariant, 500);
-        schemeSub.setLineSpacing(0, 1.15f);
-        LinearLayout.LayoutParams sclp = Ui.wrapWrap();
-        sclp.topMargin = Ui.dp(host, 3);
-        card.addView(schemeSub, sclp);
+        schemeSub.setLineSpacing(0, 1.2f);
+        card.addView(schemeSub, Ui.matchWrap());
 
-        final LinearLayout[] schemeTiles = new LinearLayout[Theme.SCHEME_COUNT];
-        final TextView[] schemeLabels = new TextView[Theme.SCHEME_COUNT];
-        LinearLayout schemeGrid = Ui.column(host);
-        LinearLayout.LayoutParams sglp = Ui.matchWrap();
-        sglp.topMargin = Ui.dp(host, 10);
-        card.addView(schemeGrid, sglp);
+        final LinearLayout[] items = new LinearLayout[Theme.SCHEME_COUNT];
+        final TextView[] labels = new TextView[Theme.SCHEME_COUNT];
+        LinearLayout grid = Ui.column(host);
+        addWithTopMargin(card, grid, 10);
+
         for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
             LinearLayout row = Ui.row(host);
-            row.setGravity(Gravity.TOP);
             for (int col = 0; col < 3; col++) {
                 final int idx = rowIndex * 3 + col;
                 if (idx >= Theme.SCHEME_COUNT) break;
-                LinearLayout tile = buildSchemeTile(idx, idx == selectedScheme[0]);
-                TextView label = (TextView) tile.getTag();
-                schemeTiles[idx] = tile;
-                schemeLabels[idx] = label;
-                tile.setOnClickListener(v -> {
+                LinearLayout item = buildSchemeItem(idx, idx == selectedScheme[0]);
+                items[idx] = item;
+                labels[idx] = (TextView) item.getTag();
+                item.setOnClickListener(v -> {
                     if (selectedScheme[0] == idx) return;
                     int oldIndex = selectedScheme[0];
                     selectedScheme[0] = idx;
-                    styleSchemeTile(schemeTiles[oldIndex], schemeLabels[oldIndex], false);
-                    styleSchemeTile(schemeTiles[idx], schemeLabels[idx], true);
+                    styleSchemeItem(items[oldIndex], labels[oldIndex], false);
+                    styleSchemeItem(items[idx], labels[idx], true);
                     schemeSub.setText(schemeSummary(idx));
                     store.setColorScheme(idx);
                     host.applyThemeChange();
                 });
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (col > 0) lp.setMarginStart(Ui.dp(host, 8));
-                row.addView(tile, lp);
+                        0, Ui.dp(host, 48), 1f);
+                if (col > 0) lp.setMarginStart(Ui.dp(host, 4));
+                row.addView(item, lp);
             }
-            LinearLayout.LayoutParams rlp = Ui.matchWrap();
-            if (rowIndex > 0) rlp.topMargin = Ui.dp(host, 8);
-            schemeGrid.addView(row, rlp);
+            addWithTopMargin(grid, row, rowIndex == 0 ? 0 : 6);
         }
+        return card;
+    }
 
-        card.addView(divider(Ui.dp(host, 16), Ui.dp(host, 16)));
-
-        card.addView(Ui.text(host, "正文排版", 15, p.onSurface, 600), Ui.matchWrap());
-        TextView typoSub = Ui.text(host,
-                "这些默认值会同步到编辑器与阅读预览，也可在编辑器内随时微调。",
+    private View buildTypographyCard() {
+        LinearLayout card = cardBody();
+        TextView typoSub = Ui.text(host, "这些默认值会应用到新打开的章节，也可在编辑器内微调。",
                 12, p.onSurfaceVariant, 500);
-        typoSub.setLineSpacing(0, 1.15f);
-        LinearLayout.LayoutParams tslp2 = Ui.wrapWrap();
-        tslp2.topMargin = Ui.dp(host, 3);
-        card.addView(typoSub, tslp2);
+        typoSub.setLineSpacing(0, 1.2f);
+        card.addView(typoSub, Ui.matchWrap());
 
-        final int[] currentSize = {store.getFontSize()};
-        final float[] currentSpacing = {store.getLineSpacing()};
-        final int[] currentParagraph = {store.getParagraphSpacing()};
-        final int[] currentIndent = {store.getFirstLineIndent()};
-        final int[] currentFont = {store.getFontFamily()};
-        final int[] selectedPaper = {store.getPaperStyle()};
-        final Runnable[] applyPreview = new Runnable[1];
-
-        LinearLayout sizeRow = Ui.row(host);
-        LinearLayout.LayoutParams srlp = Ui.matchWrap();
-        srlp.topMargin = Ui.dp(host, 14);
-        sizeRow.addView(Ui.text(host, "字号", 14, p.onSurface, 600),
-                Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView sizeValue = Ui.text(host, currentSize[0] + " sp", 13, p.primary, 700);
-        sizeRow.addView(sizeValue);
-        card.addView(sizeRow, srlp);
-
-        SeekBar sizeSeek = styledSeekBar();
-        sizeSeek.setMax(Store.MAX_FONT_SIZE - Store.MIN_FONT_SIZE);
-        sizeSeek.setProgress(Math.max(0, Math.min(Store.MAX_FONT_SIZE - Store.MIN_FONT_SIZE,
-                currentSize[0] - Store.MIN_FONT_SIZE)));
-        LinearLayout.LayoutParams ssklp = Ui.matchWrap();
-        ssklp.topMargin = Ui.dp(host, 6);
-        card.addView(sizeSeek, ssklp);
-        sizeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                currentSize[0] = Store.MIN_FONT_SIZE + progress;
-                sizeValue.setText(currentSize[0] + " sp");
-                store.setFontSize(currentSize[0]);
-                applyPreview[0].run();
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        // 字号 Slider (15–22 sp, step 1) with explicit endpoint labels.
+        final TextView sizeValue = addSliderHeader(card, "字号", draftFontSize + " sp", 14);
+        SliderView sizeSlider = new SliderView(host, p, Store.MIN_FONT_SIZE, Store.MAX_FONT_SIZE, 1, draftFontSize);
+        addSlider(card, sizeSlider);
+        card.addView(sliderScaleLabels(Store.MIN_FONT_SIZE + " sp", Store.MAX_FONT_SIZE + " sp"),
+                Ui.matchWrap());
+        sizeSlider.setContentDescription("字号 " + draftFontSize + " sp");
+        sizeSlider.setOnValueChangeListener((value, fromUser) -> {
+            draftFontSize = value;
+            sizeValue.setText(value + " sp");
+            sizeSlider.setContentDescription("字号 " + value + " sp");
+            store.setFontSize(value);
+            refreshPreview();
         });
 
-        LinearLayout spacingRow = Ui.row(host);
-        LinearLayout.LayoutParams splp = Ui.matchWrap();
-        splp.topMargin = Ui.dp(host, 8);
-        spacingRow.addView(Ui.text(host, "行高", 14, p.onSurface, 600),
-                Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final String[] spacingText = {String.format(Locale.CHINA, "%.1f", currentSpacing[0])};
-        TextView spacingValue = Ui.text(host, spacingText[0], 13, p.primary, 700);
-        spacingRow.addView(spacingValue);
-        card.addView(spacingRow, splp);
-
-        SeekBar spacingSeek = styledSeekBar();
-        spacingSeek.setMax(4);
-        spacingSeek.setProgress(Math.max(0, Math.min(4,
-                Math.round((currentSpacing[0] - Store.MIN_LINE_SPACING) / 0.1f))));
-        LinearLayout.LayoutParams sslp2 = Ui.matchWrap();
-        sslp2.topMargin = Ui.dp(host, 6);
-        card.addView(spacingSeek, sslp2);
-        spacingSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                currentSpacing[0] = Store.MIN_LINE_SPACING + progress * 0.1f;
-                spacingText[0] = String.format(Locale.CHINA, "%.1f", currentSpacing[0]);
-                spacingValue.setText(spacingText[0]);
-                store.setLineSpacing(currentSpacing[0]);
-                applyPreview[0].run();
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        // 行高 Slider (1.5–1.9, integer tenths so thumb and value always agree).
+        int minTenths = Math.round(Store.MIN_LINE_SPACING * 10f);
+        int maxTenths = Math.round(Store.MAX_LINE_SPACING * 10f);
+        final int[] currentTenths = {Math.max(minTenths,
+                Math.min(maxTenths, Math.round(draftLineSpacing * 10f)))};
+        final TextView lineValue = addSliderHeader(card, "行高", formatTenths(currentTenths[0]), 10);
+        SliderView lineSlider = new SliderView(host, p, minTenths, maxTenths, 1, currentTenths[0]);
+        addSlider(card, lineSlider);
+        card.addView(sliderScaleLabels(formatTenths(minTenths), formatTenths(maxTenths)),
+                Ui.matchWrap());
+        lineSlider.setContentDescription("行高 " + formatTenths(currentTenths[0]));
+        lineSlider.setOnValueChangeListener((value, fromUser) -> {
+            draftLineSpacing = value / 10f;
+            lineValue.setText(formatTenths(value));
+            lineSlider.setContentDescription("行高 " + formatTenths(value));
+            store.setLineSpacing(draftLineSpacing);
+            refreshPreview();
         });
 
-        TextView paragraphLabel = Widgets.sectionLabel(host, p, "段距");
-        LinearLayout.LayoutParams plp = Ui.matchWrap();
-        plp.topMargin = Ui.dp(host, 12);
-        card.addView(paragraphLabel, plp);
-        SegmentedView paragraphSeg = new SegmentedView(host, p, Typography.PARA_LABELS,
-                currentParagraph[0], index -> {
-                    currentParagraph[0] = index;
-                    store.setParagraphSpacing(index);
-                    applyPreview[0].run();
-                });
-        LinearLayout.LayoutParams pglp = Ui.matchWrap();
-        pglp.topMargin = Ui.dp(host, 8);
-        card.addView(paragraphSeg, pglp);
+        // 段距 / 首行缩进 / 正文字体：Dropdown 替代一排分段胶囊。
+        addFieldLabel(card, "段距", 14);
+        addWithTopMargin(card, dropdownRow("段距", Typography.PARA_LABELS, draftParagraph, null, index -> {
+            draftParagraph = index;
+            store.setParagraphSpacing(index);
+            refreshPreview();
+        }), 6);
 
-        TextView indentLabel = Widgets.sectionLabel(host, p, "首行缩进");
-        LinearLayout.LayoutParams illp = Ui.matchWrap();
-        illp.topMargin = Ui.dp(host, 12);
-        card.addView(indentLabel, illp);
-        SegmentedView indentSeg = new SegmentedView(host, p, new String[]{"0 字符", "2 字符"},
-                currentIndent[0] >= 2 ? 1 : 0, index -> {
-                    currentIndent[0] = index == 0 ? 0 : 2;
-                    store.setFirstLineIndent(currentIndent[0]);
-                    applyPreview[0].run();
-                });
-        LinearLayout.LayoutParams iglp = Ui.matchWrap();
-        iglp.topMargin = Ui.dp(host, 8);
-        card.addView(indentSeg, iglp);
+        addFieldLabel(card, "首行缩进", 14);
+        addWithTopMargin(card, dropdownRow("首行缩进", new String[]{"0 字符", "2 字符"},
+                draftIndent >= 2 ? 1 : 0, null, index -> {
+                    draftIndent = index == 0 ? 0 : 2;
+                    store.setFirstLineIndent(draftIndent);
+                    refreshPreview();
+                }), 6);
 
-        TextView fontLabel = Widgets.sectionLabel(host, p, "正文字体");
-        LinearLayout.LayoutParams fllp = Ui.matchWrap();
-        fllp.topMargin = Ui.dp(host, 12);
-        card.addView(fontLabel, fllp);
-        SegmentedView fontSeg = new SegmentedView(host, p, Typography.FONT_LABELS,
-                currentFont[0], index -> {
-                    currentFont[0] = index;
-                    store.setFontFamily(index);
-                    applyPreview[0].run();
-                });
-        LinearLayout.LayoutParams fglp = Ui.matchWrap();
-        fglp.topMargin = Ui.dp(host, 8);
-        card.addView(fontSeg, fglp);
+        addFieldLabel(card, "正文字体", 14);
+        addWithTopMargin(card, dropdownRow("正文字体", Typography.FONT_LABELS, draftFont, null, index -> {
+            draftFont = index;
+            store.setFontFamily(index);
+            refreshPreview();
+        }), 6);
 
-        LinearLayout previewBox = Ui.column(host);
-        previewBox.setPadding(Ui.dp(host, 14), Ui.dp(host, 12), Ui.dp(host, 14), Ui.dp(host, 12));
-        LinearLayout.LayoutParams pblp = Ui.matchWrap();
-        pblp.topMargin = Ui.dp(host, 12);
+        // Fixed-height preview card: bounded height, vertically centered, max 2 lines.
+        previewBox = new FrameLayout(host);
+        previewBox.setPadding(Ui.dp(host, 14), Ui.dp(host, 8), Ui.dp(host, 14), Ui.dp(host, 8));
+        previewBox.setClipToOutline(true);
+        LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 112));
+        pblp.topMargin = Ui.dp(host, 14);
         card.addView(previewBox, pblp);
 
-        final TextView preview = Ui.text(host, "", currentSize[0], p.onSurface, 500);
-        previewBox.addView(preview, Ui.matchWrap());
-
-        applyPreview[0] = () -> {
-            int[] colors = previewColors(selectedPaper[0]);
-            previewBox.setBackground(Ui.rounded(colors[0], Ui.dp(host, 16)));
-            preview.setTextColor(colors[1]);
-            preview.setTypeface(Ui.typeface(Typography.fontFamily(currentFont[0]), 500));
-            preview.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, currentSize[0]);
-            preview.setLineSpacing(0, currentSpacing[0]);
-            int indentPx = Typography.indentPx(host, currentIndent[0], currentSize[0]);
-            int paraPx = Typography.paragraphExtraPx(host, currentParagraph[0]);
-            String sample = "字里行间，皆是远方。\n\n每一个故事，都值得被认真写下。";
-            preview.setText(Typography.format(sample, indentPx, paraPx));
-        };
-        applyPreview[0].run();
-
-        card.addView(divider(Ui.dp(host, 16), Ui.dp(host, 14)));
-
-        card.addView(Ui.text(host, "默认纸张", 15, p.onSurface, 600), Ui.matchWrap());
-        SegmentedView paperSeg = new SegmentedView(host, p,
-                new String[]{"跟随主题", "羊皮纸", "护眼绿", "石墨"}, selectedPaper[0], index -> {
-                    selectedPaper[0] = index;
-                    store.setPaperStyle(index);
-                    applyPreview[0].run();
-                });
-        LinearLayout.LayoutParams pslp = Ui.matchWrap();
-        pslp.topMargin = Ui.dp(host, 10);
-        card.addView(paperSeg, pslp);
-
-        TextView paperSub = Ui.text(host, "仅在编辑器中生效，可随时切换。", 12, p.onSurfaceVariant, 500);
-        LinearLayout.LayoutParams psub = Ui.wrapWrap();
-        psub.topMargin = Ui.dp(host, 8);
-        card.addView(paperSub, psub);
+        previewText = Ui.text(host, "", draftFontSize, p.onSurface, 500);
+        previewText.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        previewText.setMaxLines(2);
+        previewText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        previewText.setIncludeFontPadding(false);
+        previewBox.addView(previewText, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER_VERTICAL));
+        refreshPreview();
         return card;
+    }
+
+    private View buildPaperCard() {
+        LinearLayout card = cardBody();
+        TextView label = Ui.text(host, "默认纸张风格", 15, p.onSurface, 600);
+        card.addView(label, Ui.matchWrap());
+        addWithTopMargin(card, dropdownRow("默认纸张风格",
+                new String[]{"跟随主题", "羊皮纸", "护眼绿", "石墨"}, draftPaper, null, index -> {
+                    draftPaper = index;
+                    store.setPaperStyle(index);
+                    refreshPreview();
+                }), 10);
+        TextView paperSub = Ui.text(host, "切换后会同步更新上方预览卡与编辑器，也可在写作时随时更改。",
+                12, p.onSurfaceVariant, 500);
+        paperSub.setLineSpacing(0, 1.2f);
+        addWithTopMargin(card, paperSub, 8);
+        return card;
+    }
+
+    private void refreshPreview() {
+        if (previewBox == null || previewText == null) return;
+        int[] colors = previewColors(draftPaper);
+        previewBox.setBackground(Ui.rounded(colors[0], Ui.dp(host, Ui.RADIUS_CARD_SMALL)));
+        previewText.setTextColor(colors[1]);
+        previewText.setTypeface(Ui.typeface(Typography.fontFamily(draftFont), 500));
+        previewText.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, draftFontSize);
+        previewText.setLineSpacing(0, draftLineSpacing);
+        int indentPx = Typography.indentPx(host, draftIndent, draftFontSize);
+        int paraPx = Typography.paragraphExtraPx(host, draftParagraph);
+        String sample = "字里行间，皆是远方。\n每一个故事，都值得被认真写下。";
+        previewText.setText(Typography.format(sample, indentPx, paraPx));
+    }
+
+    private void addFieldLabel(LinearLayout card, String label, int topMarginDp) {
+        TextView tv = Ui.text(host, label, 14, p.onSurface, 600);
+        addWithTopMargin(card, tv, topMarginDp);
+    }
+
+    private TextView addSliderHeader(LinearLayout card, String label, String value, int topMarginDp) {
+        LinearLayout row = Ui.row(host);
+        row.addView(Ui.text(host, label, 14, p.onSurface, 600),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView valueView = Ui.text(host, value, 13, p.primary, 700);
+        row.addView(valueView);
+        addWithTopMargin(card, row, topMarginDp);
+        return valueView;
+    }
+
+    private void addSlider(LinearLayout card, View slider) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 48));
+        lp.topMargin = Ui.dp(host, 2);
+        card.addView(slider, lp);
+    }
+
+    private View sliderScaleLabels(String minLabel, String maxLabel) {
+        LinearLayout row = Ui.row(host);
+        row.addView(Ui.text(host, minLabel, 11, p.onSurfaceVariant, 500));
+        row.addView(Ui.spacer(host));
+        row.addView(Ui.text(host, maxLabel, 11, p.onSurfaceVariant, 500));
+        return row;
+    }
+
+    private static String formatTenths(int tenths) {
+        return (tenths / 10) + "." + (Math.abs(tenths) % 10);
+    }
+
+    /** M3 outlined dropdown field (52dp touch height) opening a selection sheet. */
+    private LinearLayout dropdownRow(String title, String[] options, int selectedIndex,
+                                     String[] subtitles, IntConsumer onPick) {
+        final int[] current = {Math.max(0, Math.min(options.length - 1, selectedIndex))};
+        LinearLayout field = Ui.row(host);
+        field.setGravity(Gravity.CENTER_VERTICAL);
+        field.setMinimumHeight(Ui.dp(host, 52));
+        field.setPadding(Ui.dp(host, 14), 0, Ui.dp(host, 12), 0);
+        field.setBackground(Ui.ripple(Ui.roundedStroke(p.surfaceLow,
+                Theme.alpha(p.outline, 0.75f), Ui.dp(host, 1), Ui.dp(host, Ui.RADIUS_INPUT)), p.ripple));
+        field.setClipToOutline(true);
+        field.setClickable(true);
+        field.setFocusable(true);
+
+        TextView valueView = Ui.text(host, options[current[0]], 14, p.onSurface, 600);
+        valueView.setSingleLine(true);
+        valueView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        field.addView(valueView, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        ImageView arrow = Widgets.icon(host, R.drawable.ic_arrow_down, p.onSurfaceVariant, 18);
+        LinearLayout.LayoutParams alp = Ui.wrapWrap();
+        alp.setMarginStart(Ui.dp(host, 8));
+        field.addView(arrow, alp);
+
+        field.setContentDescription("选择：" + options[current[0]] + "，点击展开");
+        field.setOnClickListener(v -> {
+            showOptionSheet(title, options, current[0], subtitles, index -> {
+                current[0] = index;
+                valueView.setText(options[index]);
+                field.setContentDescription("选择：" + options[index] + "，点击展开");
+                onPick.accept(index);
+            });
+        });
+        return field;
+    }
+
+    private void showOptionSheet(String title, String[] options, int selectedIndex, String[] subtitles,
+                                 IntConsumer onPick) {
+        LinearLayout content = Ui.column(host);
+        content.setPadding(Ui.dp(host, 20), Ui.dp(host, 4), Ui.dp(host, 20), Ui.dp(host, 16));
+        if (title != null && !title.isEmpty()) {
+            TextView header = Ui.serif(host, title, 20, p.onSurface, 700);
+            LinearLayout.LayoutParams hlp = Ui.matchWrap();
+            hlp.topMargin = Ui.dp(host, 4);
+            hlp.bottomMargin = Ui.dp(host, 8);
+            content.addView(header, hlp);
+        }
+        for (int i = 0; i < options.length; i++) {
+            final int index = i;
+            boolean selected = i == selectedIndex;
+            LinearLayout row = Ui.row(host);
+            row.setTag(Integer.valueOf(i));
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(Ui.dp(host, 52));
+            row.setPadding(Ui.dp(host, 14), Ui.dp(host, 8), Ui.dp(host, 14), Ui.dp(host, 8));
+            row.setBackground(Ui.selectable(selected ? p.primaryContainer : Color.TRANSPARENT,
+                    Ui.dp(host, Ui.RADIUS_BUTTON), p.ripple));
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setContentDescription(options[i] + (selected ? "，已选中" : ""));
+
+            LinearLayout texts = Ui.column(host);
+            TextView label = Ui.text(host, options[i], 15,
+                    selected ? p.onPrimaryContainer : p.onSurface, selected ? 700 : 500);
+            texts.addView(label, Ui.matchWrap());
+            if (subtitles != null && i < subtitles.length && subtitles[i] != null) {
+                TextView sub = Ui.text(host, subtitles[i], 12, p.onSurfaceVariant, 500);
+                texts.addView(sub, Ui.matchWrap());
+            }
+            row.addView(texts, new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            FrameLayout checkBox = new FrameLayout(host);
+            if (selected) {
+                checkBox.addView(Widgets.icon(host, R.drawable.ic_check, p.onPrimaryContainer, 20),
+                        new FrameLayout.LayoutParams(Ui.dp(host, 20), Ui.dp(host, 20), Gravity.CENTER));
+            }
+            LinearLayout.LayoutParams chlp = new LinearLayout.LayoutParams(
+                    Ui.dp(host, 24), Ui.dp(host, 24));
+            chlp.setMarginStart(Ui.dp(host, 12));
+            row.addView(checkBox, chlp);
+            content.addView(row, Ui.matchWrap());
+        }
+
+        final Dialog[] holder = new Dialog[1];
+        holder[0] = host.showSheet(content);
+        for (int i = 0; i < content.getChildCount(); i++) {
+            View child = content.getChildAt(i);
+            Object tag = child.getTag();
+            if (tag instanceof Integer) {
+                final int index = ((Integer) tag).intValue();
+                child.setOnClickListener(v -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    onPick.accept(index);
+                });
+            }
+        }
     }
 
     private String schemeSummary(int scheme) {
@@ -374,49 +485,48 @@ public class SettingsScreen {
         return "当前：" + Theme.SCHEME_NAMES[s] + " · " + Theme.SCHEME_DESCRIPTIONS[s];
     }
 
-    private LinearLayout buildSchemeTile(int scheme, boolean selected) {
-        LinearLayout tile = Ui.row(host);
-        tile.setGravity(Gravity.CENTER);
-        tile.setMinimumHeight(Ui.dp(host, 44));
-        tile.setPadding(Ui.dp(host, 8), Ui.dp(host, 8), Ui.dp(host, 8), Ui.dp(host, 8));
-        tile.setClickable(true);
-        tile.setFocusable(true);
-        tile.setClipToOutline(true);
+    private LinearLayout buildSchemeItem(int scheme, boolean selected) {
+        LinearLayout item = Ui.row(host);
+        item.setGravity(Gravity.CENTER);
+        item.setMinimumHeight(Ui.dp(host, 48));
+        item.setPadding(Ui.dp(host, 4), 0, Ui.dp(host, 4), 0);
+        item.setClickable(true);
+        item.setFocusable(true);
+        item.setClipToOutline(true);
 
         FrameLayout swatch = new FrameLayout(host);
         swatch.setBackground(Ui.gradient(Theme.swatchStart(scheme), Theme.swatchEnd(scheme),
                 Ui.dp(host, 999)));
         LinearLayout.LayoutParams swlp = new LinearLayout.LayoutParams(
-                Ui.dp(host, 22), Ui.dp(host, 22));
-        swlp.setMarginEnd(Ui.dp(host, 7));
-        tile.addView(swatch, swlp);
+                Ui.dp(host, 20), Ui.dp(host, 20));
+        swlp.setMarginEnd(Ui.dp(host, 6));
+        item.addView(swatch, swlp);
 
         TextView label = Ui.text(host, Theme.SCHEME_NAMES[Theme.clampScheme(scheme)],
                 12, p.onSurfaceVariant, 600);
         label.setSingleLine(true);
-        tile.addView(label);
-        tile.setTag(label);
-        styleSchemeTile(tile, label, selected);
-        return tile;
+        item.addView(label);
+        item.setTag(label);
+        item.setContentDescription(Theme.SCHEME_NAMES[Theme.clampScheme(scheme)]
+                + "配色方案" + (selected ? "，已选中" : ""));
+        styleSchemeItem(item, label, selected);
+        return item;
     }
 
-    private void styleSchemeTile(LinearLayout tile, TextView label, boolean selected) {
-        if (tile == null || label == null) return;
+    private void styleSchemeItem(LinearLayout item, TextView label, boolean selected) {
+        if (item == null || label == null) return;
+        item.setSelected(selected);
         if (selected) {
-            tile.setBackground(Ui.ripple(
-                    Ui.roundedStroke(p.primaryContainer, p.primary,
-                            Ui.dp(host, 1.5f), Ui.dp(host, 16)),
+            item.setBackground(Ui.ripple(Ui.rounded(p.primaryContainer, Ui.dp(host, 12)),
                     Theme.alpha(p.onPrimaryContainer, 0.12f)));
             label.setTextColor(p.onPrimaryContainer);
             label.setTypeface(Ui.typeface("sans-serif", 700));
         } else {
-            tile.setBackground(Ui.ripple(
-                    Ui.roundedStroke(p.surfaceContainer,
-                            Theme.alpha(p.outlineVariant, 0.55f),
-                            Ui.dp(host, 1), Ui.dp(host, 16)), p.ripple));
+            item.setBackground(Ui.selectable(Color.TRANSPARENT, Ui.dp(host, 12), p.ripple));
             label.setTextColor(p.onSurfaceVariant);
             label.setTypeface(Ui.typeface("sans-serif", 600));
         }
+        item.setContentDescription(label.getText().toString() + "配色方案" + (selected ? "，已选中" : ""));
     }
 
     private String themeModeSummary(int mode) {
@@ -463,21 +573,15 @@ public class SettingsScreen {
         gslp.topMargin = Ui.dp(host, 4);
         card.addView(goalSub, gslp);
 
-        SeekBar goalSeek = styledSeekBar();
-        goalSeek.setMax(45);
-        goalSeek.setProgress(Math.max(0, Math.min(45, (goal[0] - 500) / 100)));
-        LinearLayout.LayoutParams gsklp = Ui.matchWrap();
-        gsklp.topMargin = Ui.dp(host, 8);
-        card.addView(goalSeek, gsklp);
-
-        goalSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                goal[0] = 500 + progress * 100;
-                goalValue.setText(Ui.formatNumber(goal[0]) + " 字");
-                store.setDailyGoal(goal[0]);
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        SliderView goalSlider = new SliderView(host, p, 500, 5000, 100, goal[0]);
+        addSlider(card, goalSlider);
+        card.addView(sliderScaleLabels("500 字", "5,000 字"), Ui.matchWrap());
+        goalSlider.setContentDescription("每日目标 " + Ui.formatNumber(goal[0]) + " 字");
+        goalSlider.setOnValueChangeListener((value, fromUser) -> {
+            goal[0] = value;
+            goalValue.setText(Ui.formatNumber(value) + " 字");
+            goalSlider.setContentDescription("每日目标 " + Ui.formatNumber(value) + " 字");
+            store.setDailyGoal(value);
         });
 
         card.addView(divider(Ui.dp(host, 16), Ui.dp(host, 16)));
@@ -501,6 +605,7 @@ public class SettingsScreen {
         LinearLayout.LayoutParams swlp = Ui.wrapWrap();
         swlp.setMarginStart(Ui.dp(host, 12));
         autoRow.addView(sw, swlp);
+        autoRow.setOnClickListener(v -> sw.performClick());
         card.addView(autoRow, Ui.matchWrap());
         return card;
     }
@@ -636,19 +741,10 @@ public class SettingsScreen {
         dlp.topMargin = Ui.dp(host, 14);
         card.addView(desc, dlp);
 
-        LinearLayout chips = Ui.row(host);
-        LinearLayout.LayoutParams chlp = Ui.wrapWrap();
-        chlp.topMargin = Ui.dp(host, 12);
-        chips.addView(Widgets.chip(host, "本地优先", p.primaryContainer, p.onPrimaryContainer));
-        TextView c2 = Widgets.chip(host, "离线可用", p.secondaryContainer, p.onSecondaryContainer);
-        LinearLayout.LayoutParams c2lp = Ui.wrapWrap();
-        c2lp.setMarginStart(Ui.dp(host, 7));
-        chips.addView(c2, c2lp);
-        TextView c3 = Widgets.chip(host, "无广告", p.tertiaryContainer, p.onTertiaryContainer);
-        LinearLayout.LayoutParams c3lp = Ui.wrapWrap();
-        c3lp.setMarginStart(Ui.dp(host, 7));
-        chips.addView(c3, c3lp);
-        card.addView(chips, chlp);
+        TextView traits = Ui.text(host, "本地优先 · 离线可用 · 无广告", 12, p.onSurfaceVariant, 600);
+        LinearLayout.LayoutParams trlp = Ui.wrapWrap();
+        trlp.topMargin = Ui.dp(host, 10);
+        card.addView(traits, trlp);
 
         LinearLayout privacy = Ui.row(host);
         privacy.setGravity(Gravity.TOP);
@@ -683,13 +779,5 @@ public class SettingsScreen {
         return v;
     }
 
-    private SeekBar styledSeekBar() {
-        SeekBar sb = new SeekBar(host);
-        sb.setProgressTintList(ColorStateList.valueOf(p.primary));
-        sb.setProgressBackgroundTintList(ColorStateList.valueOf(p.surfaceHighest));
-        sb.setThumbTintList(ColorStateList.valueOf(p.primary));
-        // Horizontal padding keeps the thumb fully visible at min / max values.
-        sb.setPadding(Ui.dp(host, 12), Ui.dp(host, 6), Ui.dp(host, 12), Ui.dp(host, 6));
-        return sb;
-    }
+
 }

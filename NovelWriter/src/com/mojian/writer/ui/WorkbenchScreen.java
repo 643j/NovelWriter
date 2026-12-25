@@ -36,7 +36,7 @@ public class WorkbenchScreen {
     public static final int TAB_SETTINGS = 2;
     public static final int TAB_STATS = 3;
 
-    private static final String[] TAB_LABELS = {"写作", "大纲", "设定", "统计·版本"};
+    static final String[] TAB_LABELS = {"写作", "大纲", "设定", "统计·版本"};
 
     private final MainActivity host;
     private final Store store;
@@ -51,6 +51,7 @@ public class WorkbenchScreen {
 
     private LinearLayout settingListContainer;
     private TextView settingCountChip;
+    private LinearLayout settingAddButton;
     private TextView[] settingFilterViews;
     private int settingFilter = -1;
 
@@ -95,7 +96,7 @@ public class WorkbenchScreen {
         int avail = Ui.screenWidthPx(host);
         int contentW = Math.min(Ui.dp(host, 1320), avail);
         int padH = twoPane ? Ui.dp(host, 32) : Ui.dp(host, 20);
-        contentColumn.setPadding(padH, Ui.dp(host, 8), padH, Ui.dp(host, 96));
+        contentColumn.setPadding(padH, Ui.dp(host, 8), padH, Ui.dp(host, 104));
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
                 contentW, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -119,71 +120,36 @@ public class WorkbenchScreen {
         back.setOnClickListener(v -> host.openBook(bookId));
         bar.addView(back);
 
-        CoverView cover = new CoverView(host);
-        cover.setCornerRadiusDp(8);
-        cover.setBook(book.displayTitle(), book.genre, book.coverStyle);
-        cover.setTag(R.id.mojian_cover_book_id, book.id);
-        LinearLayout.LayoutParams cvlp = new LinearLayout.LayoutParams(
-                Ui.dp(host, 38), Ui.dp(host, 52));
-        cvlp.setMarginStart(Ui.dp(host, 2));
-        cvlp.setMarginEnd(Ui.dp(host, 11));
-        bar.addView(cover, cvlp);
-
         LinearLayout titles = Ui.column(host);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.setMarginStart(Ui.dp(host, 4));
         TextView title = Ui.serif(host, book.displayTitle(), 18, p.onSurface, 700);
         title.setSingleLine(true);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        TextView sub = Ui.text(host, "创作工作台", 11, p.onSurfaceVariant, 500);
-        LinearLayout.LayoutParams slp = Ui.wrapWrap();
-        slp.topMargin = Ui.dp(host, 2);
         titles.addView(title, Ui.matchWrap());
-        titles.addView(sub, slp);
         bar.addView(titles, tlp);
 
-        TextView status = Widgets.bookStatusChip(host, p, book.status);
-        bar.addView(status);
+        bar.addView(Widgets.bookStatusChip(host, p, book.status));
         return bar;
     }
 
+    /** Same SegmentedView position and metrics as BookScreen: one visual tab level. */
     private View buildTabBar() {
         LinearLayout wrap = Ui.row(host);
-        wrap.setPadding(Ui.dp(host, twoPane ? 32 : 20), Ui.dp(host, 4),
-                Ui.dp(host, twoPane ? 32 : 20), Ui.dp(host, 8));
+        int hPad = Ui.dp(host, twoPane ? 32 : 20);
+        wrap.setPadding(hPad, Ui.dp(host, 2), hPad, Ui.dp(host, 8));
         wrap.setBackgroundColor(p.background);
 
-        LinearLayout track = Ui.row(host);
-        track.setBackground(Ui.rounded(p.surfaceContainer, Ui.dp(host, 999)));
-        track.setPadding(Ui.dp(host, 4), Ui.dp(host, 4), Ui.dp(host, 4), Ui.dp(host, 4));
-        wrap.addView(track, new LinearLayout.LayoutParams(
+        SegmentedView seg = new SegmentedView(host, p, TAB_LABELS, tab, index -> {
+            if (index == TAB_WRITE) {
+                host.openBook(bookId);
+            } else {
+                host.openWorkbench(bookId, index);
+            }
+        });
+        wrap.addView(seg, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        for (int i = 0; i < TAB_LABELS.length; i++) {
-            final int target = i;
-            boolean selected = (i == tab);
-            boolean writeAction = i == TAB_WRITE;
-            TextView tv = Ui.text(host, TAB_LABELS[i], 12,
-                    selected ? p.onPrimaryContainer
-                            : (writeAction ? p.primary : p.onSurfaceVariant),
-                    selected || writeAction ? 700 : 600);
-            tv.setGravity(Gravity.CENTER);
-            tv.setSingleLine(true);
-            tv.setPadding(Ui.dp(host, 2), Ui.dp(host, 9), Ui.dp(host, 2), Ui.dp(host, 9));
-            tv.setBackground(Ui.selectable(selected ? p.primaryContainer : Color.TRANSPARENT,
-                    Ui.dp(host, 999), p.ripple));
-            tv.setClickable(true);
-            tv.setFocusable(true);
-            tv.setOnClickListener(v -> {
-                if (target == TAB_WRITE) {
-                    host.openEditorFromWorkbench(bookId, resolveCurrentChapterId());
-                } else {
-                    host.openWorkbench(bookId, target);
-                }
-            });
-            track.addView(tv, new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        }
         return wrap;
     }
 
@@ -207,28 +173,25 @@ public class WorkbenchScreen {
         }
     }
 
-    private String resolveCurrentChapterId() {
-        Chapter chapter = book.findChapter(store.getLastChapterId());
-        if (chapter == null) chapter = book.latestChapter();
-        if (chapter == null && !book.chapters.isEmpty()) chapter = book.chapters.get(0);
-        if (chapter == null) chapter = store.createChapter(book);
-        return chapter.id;
-    }
-
     // ------------------------------------------------------------- Outline
 
     private void buildOutlineContent(LinearLayout content) {
         LinearLayout header = Ui.row(host);
+        header.setMinimumHeight(Ui.dp(host, book.outline.isEmpty() ? 0 : 48));
         header.addView(Ui.serif(host, "大纲看板", 20, p.onSurface, 700));
-        TextView count = Widgets.chip(host, book.outline.size() + " 个场景",
-                p.surfaceHigh, p.onSurfaceVariant);
-        LinearLayout.LayoutParams clp = Ui.wrapWrap();
-        clp.setMarginStart(Ui.dp(host, 10));
-        header.addView(count, clp);
+        if (!book.outline.isEmpty()) {
+            TextView count = Widgets.chip(host, book.outline.size() + " 个场景",
+                    p.surfaceHigh, p.onSurfaceVariant);
+            LinearLayout.LayoutParams clp = Ui.wrapWrap();
+            clp.setMarginStart(Ui.dp(host, 10));
+            header.addView(count, clp);
+        }
         header.addView(Ui.spacer(host));
-        LinearLayout add = compactActionButton("新建场景", R.drawable.ic_add);
-        add.setOnClickListener(v -> showSceneEditor(null, OutlineScene.STATUS_IDEA));
-        header.addView(add, Ui.wrapWrap());
+        if (!book.outline.isEmpty()) {
+            LinearLayout add = compactActionButton("新建场景", R.drawable.ic_add);
+            add.setOnClickListener(v -> showSceneEditor(null, OutlineScene.STATUS_IDEA));
+            header.addView(add, Ui.wrapWrap());
+        }
         content.addView(header, Ui.matchWrap());
 
         TextView sub = Ui.text(host, "把章节拆成场景，按「构思 → 写作 → 完成」推进故事线。",
@@ -239,12 +202,9 @@ public class WorkbenchScreen {
         content.addView(sub, slp);
 
         if (book.outline.isEmpty()) {
-            LinearLayout empty = Widgets.emptyState(host, p, R.drawable.ic_toc,
-                    "还没有大纲场景", "先写下第一个场景，再慢慢连成完整故事线。", "新建场景",
-                    () -> showSceneEditor(null, OutlineScene.STATUS_IDEA));
             LinearLayout.LayoutParams elp = Ui.matchWrap();
-            elp.topMargin = Ui.dp(host, 14);
-            content.addView(empty, elp);
+            elp.topMargin = Ui.dp(host, 8);
+            content.addView(buildOutlineEmptyState(), elp);
             return;
         }
 
@@ -254,7 +214,7 @@ public class WorkbenchScreen {
             columns.setGravity(Gravity.TOP);
             for (int status = 0; status < OutlineScene.STATUS_LABELS.length; status++) {
                 LinearLayout column = Ui.column(host);
-                column.setBackground(Ui.rounded(p.surfaceContainer, Ui.dp(host, 20)));
+                column.setBackground(Ui.rounded(p.surfaceContainer, Ui.dp(host, Ui.RADIUS_CARD_SMALL)));
                 column.setPadding(Ui.dp(host, 10), Ui.dp(host, 10),
                         Ui.dp(host, 10), Ui.dp(host, 10));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -269,7 +229,7 @@ public class WorkbenchScreen {
         } else {
             for (int status = 0; status < OutlineScene.STATUS_LABELS.length; status++) {
                 LinearLayout section = Ui.column(host);
-                section.setBackground(Ui.rounded(p.surfaceContainer, Ui.dp(host, 20)));
+                section.setBackground(Ui.rounded(p.surfaceContainer, Ui.dp(host, Ui.RADIUS_CARD_SMALL)));
                 section.setPadding(Ui.dp(host, 12), Ui.dp(host, 12),
                         Ui.dp(host, 12), Ui.dp(host, 12));
                 buildOutlineColumn(section, status, false);
@@ -278,6 +238,93 @@ public class WorkbenchScreen {
                 content.addView(section, lp);
             }
         }
+    }
+
+    /**
+     * Custom outline empty state: copy + one central primary button + three
+     * dashed placeholder slots (构思 / 写作 / 完成). No 0-count chips or duplicate
+     * header add button (hidden in buildOutlineContent when outline is empty).
+     */
+    private View buildOutlineEmptyState() {
+        LinearLayout box = Ui.column(host);
+        box.setPadding(0, Ui.dp(host, 14), 0, Ui.dp(host, 8));
+
+        TextView title = Ui.serif(host, "还没有大纲场景", 18, p.onSurface, 700);
+        title.setGravity(Gravity.CENTER);
+        box.addView(title, Ui.matchWrap());
+
+        TextView msg = Ui.text(host, "先写下第一个场景，再慢慢连成完整故事线。",
+                13, p.onSurfaceVariant, 500);
+        msg.setGravity(Gravity.CENTER);
+        msg.setLineSpacing(0, 1.25f);
+        LinearLayout.LayoutParams mlp = Ui.matchWrap();
+        mlp.topMargin = Ui.dp(host, 6);
+        box.addView(msg, mlp);
+
+        LinearLayout mainBtn = Widgets.buttonFilled(host, p, "新建场景", R.drawable.ic_add);
+        mainBtn.setOnClickListener(v -> showSceneEditor(null, OutlineScene.STATUS_IDEA));
+        LinearLayout.LayoutParams blp = Ui.wrapWrap();
+        blp.gravity = Gravity.CENTER_HORIZONTAL;
+        blp.topMargin = Ui.dp(host, 16);
+        box.addView(mainBtn, blp);
+
+        String[] shortLabels = {"构思", "写作", "完成"};
+        int[] statuses = {OutlineScene.STATUS_IDEA, OutlineScene.STATUS_DRAFTING, OutlineScene.STATUS_DONE};
+        LinearLayout columns = Ui.row(host);
+        columns.setGravity(Gravity.TOP);
+        LinearLayout.LayoutParams colRowLp = Ui.matchWrap();
+        colRowLp.topMargin = Ui.dp(host, 22);
+        box.addView(columns, colRowLp);
+
+        for (int i = 0; i < 3; i++) {
+            final int status = statuses[i];
+            LinearLayout col = Ui.column(host);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i > 0) clp.setMarginStart(Ui.dp(host, 8));
+            columns.addView(col, clp);
+
+            LinearLayout colHeader = Ui.row(host);
+            colHeader.setGravity(Gravity.CENTER);
+            colHeader.setContentDescription(OutlineScene.statusLabel(status));
+            View dot = new View(host);
+            dot.setBackground(Ui.circle(statusColor(status)));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                    Ui.dp(host, 6), Ui.dp(host, 6));
+            dlp.setMarginEnd(Ui.dp(host, 5));
+            colHeader.addView(dot, dlp);
+            colHeader.addView(Ui.text(host, shortLabels[i], 12, p.onSurfaceVariant, 700));
+            col.addView(colHeader, Ui.matchWrap());
+
+            LinearLayout slot = Ui.column(host);
+            slot.setGravity(Gravity.CENTER);
+            slot.setMinimumHeight(Ui.dp(host, 88));
+            slot.setBackground(Ui.ripple(Ui.dashedRounded(p.surfaceLow,
+                    Theme.alpha(p.outline, 0.6f), Ui.dp(host, 1), Ui.dp(host, 5),
+                    Ui.dp(host, 4), Ui.dp(host, Ui.RADIUS_BUTTON)), p.ripple));
+            slot.setClipToOutline(true);
+            slot.setClickable(true);
+            slot.setFocusable(true);
+            slot.setContentDescription("在" + OutlineScene.statusLabel(status) + "中新建场景");
+            slot.setTooltipText("在" + OutlineScene.statusLabel(status) + "中新建场景");
+            slot.setOnClickListener(v -> showSceneEditor(null, status));
+
+            ImageView plus = Widgets.icon(host, R.drawable.ic_add, p.onSurfaceVariant, 20);
+            LinearLayout.LayoutParams plp = Ui.wrapWrap();
+            plp.gravity = Gravity.CENTER_HORIZONTAL;
+            slot.addView(plus, plp);
+            TextView addLabel = Ui.text(host, "添加", 11, p.onSurfaceVariant, 500);
+            LinearLayout.LayoutParams allp = Ui.wrapWrap();
+            allp.gravity = Gravity.CENTER_HORIZONTAL;
+            allp.topMargin = Ui.dp(host, 2);
+            slot.addView(addLabel, allp);
+
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 88));
+            slp.topMargin = Ui.dp(host, 8);
+            col.addView(slot, slp);
+        }
+        return box;
     }
 
     private void buildOutlineColumn(LinearLayout column, int status, boolean compact) {
@@ -303,7 +350,7 @@ public class WorkbenchScreen {
             column.addView(buildSceneCard(scenes.get(i), compact), lp);
         }
         if (scenes.isEmpty()) {
-            TextView empty = Ui.text(host, "暂无场景", 12, p.outline, 500);
+            TextView empty = Ui.text(host, "暂无场景", 12, p.onSurfaceVariant, 500);
             LinearLayout.LayoutParams elp = Ui.matchWrap();
             elp.topMargin = Ui.dp(host, 10);
             elp.bottomMargin = Ui.dp(host, 2);
@@ -312,8 +359,8 @@ public class WorkbenchScreen {
 
         LinearLayout add = Ui.row(host);
         add.setGravity(Gravity.CENTER);
-        add.setMinimumHeight(Ui.dp(host, 38));
-        add.setBackground(Ui.selectable(p.surfaceLow, Ui.dp(host, 14), p.ripple));
+        add.setMinimumHeight(Ui.dp(host, 44));
+        add.setBackground(Ui.selectable(p.surfaceLow, Ui.dp(host, Ui.RADIUS_BUTTON), p.ripple));
         add.setClickable(true);
         add.setFocusable(true);
         ImageView plus = Widgets.icon(host, R.drawable.ic_add, p.onSurfaceVariant, 16);
@@ -331,7 +378,7 @@ public class WorkbenchScreen {
         LinearLayout card = Ui.column(host);
         card.setPadding(Ui.dp(host, 12), Ui.dp(host, 11), Ui.dp(host, 12), Ui.dp(host, 11));
         card.setBackground(Ui.ripple(Ui.roundedStroke(p.surfaceLow,
-                Theme.alpha(p.outlineVariant, 0.55f), Ui.dp(host, 1), Ui.dp(host, 16)), p.ripple));
+                Theme.alpha(p.outlineVariant, 0.35f), Ui.dp(host, 1), Ui.dp(host, Ui.RADIUS_CARD_SMALL)), p.ripple));
         card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);
@@ -345,7 +392,7 @@ public class WorkbenchScreen {
         String summary = scene.summary == null ? "" : scene.summary.trim();
         boolean empty = summary.isEmpty();
         TextView summaryView = Ui.text(host, empty ? "点击补充场景概要" : summary,
-                12, empty ? p.outline : p.onSurfaceVariant, 500);
+                12, p.onSurfaceVariant, 500);
         summaryView.setMaxLines(compact ? 2 : 3);
         summaryView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         summaryView.setLineSpacing(0, 1.15f);
@@ -354,7 +401,7 @@ public class WorkbenchScreen {
         card.addView(summaryView, slp);
 
         TextView chapterView = Ui.text(host, sceneChapterLabel(scene), 11,
-                scene.chapterId == null ? p.outline : p.primary, 600);
+                scene.chapterId == null ? p.onSurfaceVariant : p.primary, 600);
         chapterView.setSingleLine(true);
         chapterView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams clp = Ui.matchWrap();
@@ -536,10 +583,11 @@ public class WorkbenchScreen {
         clp.setMarginStart(Ui.dp(host, 10));
         header.addView(settingCountChip, clp);
         header.addView(Ui.spacer(host));
-        LinearLayout add = compactActionButton("添加", R.drawable.ic_add);
-        add.setOnClickListener(v -> showSettingEditor(null,
+        settingAddButton = compactActionButton("添加", R.drawable.ic_add);
+        settingAddButton.setOnClickListener(v -> showSettingEditor(null,
                 settingFilter >= 0 ? settingFilter : SettingItem.CATEGORY_CHARACTER));
-        header.addView(add, Ui.wrapWrap());
+        settingAddButton.setVisibility(book.settingItems.isEmpty() ? View.GONE : View.VISIBLE);
+        header.addView(settingAddButton, Ui.wrapWrap());
         content.addView(header, Ui.matchWrap());
 
         TextView sub = Ui.text(host, "人物、地点、世界观和素材都收在这本书里，随时可查。",
@@ -598,6 +646,10 @@ public class WorkbenchScreen {
         if (settingCountChip != null) {
             settingCountChip.setText(book.settingItems.size() + " 条");
         }
+        if (settingAddButton != null) {
+            // Empty story-bible state keeps a single central "添加第一个设定" button.
+            settingAddButton.setVisibility(book.settingItems.isEmpty() ? View.GONE : View.VISIBLE);
+        }
         List<SettingItem> filtered = new ArrayList<>();
         for (SettingItem item : book.settingItems) {
             if (settingFilter < 0 || item.category == settingFilter) filtered.add(item);
@@ -627,7 +679,7 @@ public class WorkbenchScreen {
         card.setGravity(Gravity.TOP);
         card.setPadding(Ui.dp(host, 13), Ui.dp(host, 12), Ui.dp(host, 12), Ui.dp(host, 12));
         card.setBackground(Ui.ripple(Ui.roundedStroke(p.surfaceLow,
-                Theme.alpha(p.outlineVariant, 0.6f), Ui.dp(host, 1), Ui.dp(host, 18)), p.ripple));
+                Theme.alpha(p.outlineVariant, 0.35f), Ui.dp(host, 1), Ui.dp(host, Ui.RADIUS_CARD_SMALL)), p.ripple));
         card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);
@@ -663,7 +715,7 @@ public class WorkbenchScreen {
         String desc = item.description == null ? "" : item.description.trim();
         boolean empty = desc.isEmpty();
         TextView descView = Ui.text(host, empty ? "还没有详细描述，点击补充。" : desc,
-                12, empty ? p.outline : p.onSurfaceVariant, 500);
+                12, p.onSurfaceVariant, 500);
         descView.setMaxLines(3);
         descView.setEllipsize(android.text.TextUtils.TruncateAt.END);
         descView.setLineSpacing(0, 1.15f);
@@ -843,7 +895,7 @@ public class WorkbenchScreen {
         statsCard.addView(row3, r3lp);
 
         TextView meta = Ui.text(host, "创建于 " + formatDate(book.createdAt)
-                + " · 最近更新 " + Ui.formatRelativeTime(book.updatedAt), 11, p.outline, 500);
+                + " · 最近更新 " + Ui.formatRelativeTime(book.updatedAt), 11, p.onSurfaceVariant, 500);
         LinearLayout.LayoutParams mlp = Ui.matchWrap();
         mlp.topMargin = Ui.dp(host, 12);
         statsCard.addView(meta, mlp);
@@ -943,7 +995,7 @@ public class WorkbenchScreen {
             card.addView(row, rlp);
         }
         if (book.versions.size() > limit) {
-            TextView more = Ui.text(host, "仅显示最近 " + limit + " 个版本", 11, p.outline, 500);
+            TextView more = Ui.text(host, "仅显示最近 " + limit + " 个版本", 11, p.onSurfaceVariant, 500);
             LinearLayout.LayoutParams mlp = Ui.matchWrap();
             mlp.topMargin = Ui.dp(host, 8);
             card.addView(more, mlp);
@@ -1088,9 +1140,9 @@ public class WorkbenchScreen {
     private LinearLayout compactActionButton(String label, int iconRes) {
         LinearLayout pill = Ui.row(host);
         pill.setGravity(Gravity.CENTER);
-        pill.setMinimumHeight(Ui.dp(host, 36));
-        pill.setPadding(Ui.dp(host, 10), 0, Ui.dp(host, 12), 0);
-        pill.setBackground(Ui.selectable(p.primaryContainer, Ui.dp(host, 999),
+        pill.setMinimumHeight(Ui.dp(host, 48));
+        pill.setPadding(Ui.dp(host, 12), 0, Ui.dp(host, 14), 0);
+        pill.setBackground(Ui.selectable(p.primaryContainer, Ui.dp(host, Ui.RADIUS_BUTTON),
                 Theme.alpha(p.onPrimaryContainer, 0.16f)));
         pill.setClickable(true);
         pill.setFocusable(true);
@@ -1106,7 +1158,7 @@ public class WorkbenchScreen {
     private TextView textAction(String label, int color) {
         TextView tv = Ui.text(host, label, 13, color, 700);
         tv.setPadding(Ui.dp(host, 12), Ui.dp(host, 10), Ui.dp(host, 12), Ui.dp(host, 10));
-        tv.setBackground(Ui.selectable(Color.TRANSPARENT, Ui.dp(host, 999), p.ripple));
+        tv.setBackground(Ui.selectable(Color.TRANSPARENT, Ui.dp(host, Ui.RADIUS_BUTTON), p.ripple));
         tv.setClickable(true);
         tv.setFocusable(true);
         return tv;

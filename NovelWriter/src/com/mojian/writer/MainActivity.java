@@ -410,7 +410,7 @@ public class MainActivity extends Activity {
 
         rail.addView(Ui.spacer(this));
 
-        TextView version = Ui.text(this, versionLabel(), 10, p.outline, 600);
+        TextView version = Ui.text(this, versionLabel(), 10, p.onSurfaceVariant, 600);
         rail.addView(version);
         return rail;
     }
@@ -1177,7 +1177,7 @@ public class MainActivity extends Activity {
         tv.setMaxWidth(Math.min(Ui.dp(this, 560), Ui.screenWidthPx(this) - Ui.dp(this, 48)));
 
         int bottomMargin;
-        if (screen == SCREEN_EDITOR) bottomMargin = Ui.dp(this, 80);
+        if (screen == SCREEN_EDITOR) bottomMargin = Ui.dp(this, 104);
         else if (useRail) bottomMargin = Ui.dp(this, 28);
         else if (screen == SCREEN_TABS) bottomMargin = Ui.dp(this, 88);
         else bottomMargin = Ui.dp(this, 24);

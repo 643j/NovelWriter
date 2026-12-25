@@ -559,12 +559,19 @@ public class Store {
     // ------------------------------------------------------------ Persistence
 
     public void saveLibrary() {
+        saveLibraryWithResult();
+    }
+
+    /** Same atomic library write as saveLibrary(), reporting whether it succeeded. */
+    public boolean saveLibraryWithResult() {
         try {
             JSONObject root = new JSONObject();
             root.put("books", booksToJson());
             writeText(libraryFile, root.toString());
+            return true;
         } catch (Exception e) {
             e.printStackTrace();
+            return false;
         }
     }
 
@@ -637,10 +644,17 @@ public class Store {
     }
 
     public void saveStats() {
+        saveStatsWithResult();
+    }
+
+    /** Same stats write as saveStats(), reporting whether it succeeded. */
+    public boolean saveStatsWithResult() {
         try {
             writeText(statsFile, statsToJson().toString());
+            return true;
         } catch (Exception e) {
             e.printStackTrace();
+            return false;
         }
     }
 

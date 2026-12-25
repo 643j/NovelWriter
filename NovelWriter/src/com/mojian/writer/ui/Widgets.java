@@ -36,7 +36,7 @@ public final class Widgets {
     public static LinearLayout card(Context c, Theme.Palette p) {
         LinearLayout card = Ui.column(c);
         card.setBackground(Ui.roundedStroke(p.surfaceLow,
-                Theme.alpha(p.outlineVariant, 0.55f), Ui.dp(c, 1), Ui.dp(c, 24)));
+                Theme.alpha(p.outlineVariant, 0.35f), Ui.dp(c, 1), Ui.dp(c, Ui.RADIUS_CARD)));
         card.setPadding(Ui.dp(c, 20), Ui.dp(c, 18), Ui.dp(c, 20), Ui.dp(c, 18));
         card.setClipToOutline(true);
         return card;
@@ -58,8 +58,8 @@ public final class Widgets {
 
     public static TextView chip(Context c, String text, int bg, int fg) {
         TextView tv = Ui.text(c, text, 11, fg, 600);
-        tv.setPadding(Ui.dp(c, 10), Ui.dp(c, 4), Ui.dp(c, 10), Ui.dp(c, 4));
-        tv.setBackground(Ui.rounded(bg, Ui.dp(c, 999)));
+        tv.setPadding(Ui.dp(c, 9), Ui.dp(c, 3), Ui.dp(c, 9), Ui.dp(c, 3));
+        tv.setBackground(Ui.rounded(bg, Ui.dp(c, Ui.RADIUS_CHIP)));
         tv.setSingleLine(true);
         return tv;
     }
@@ -100,17 +100,18 @@ public final class Widgets {
         iv.setImageResource(res);
         iv.setColorFilter(tint);
         iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        iv.setPadding(Ui.dp(c, 11), Ui.dp(c, 11), Ui.dp(c, 11), Ui.dp(c, 11));
+        iv.setPadding(Ui.dp(c, 12), Ui.dp(c, 12), Ui.dp(c, 12), Ui.dp(c, 12));
         iv.setBackground(Ui.circleRipple(rippleColor));
         iv.setClickable(true);
         iv.setFocusable(true);
-        iv.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 44), Ui.dp(c, 44)));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48)));
         return iv;
     }
 
     public static ImageView iconButton(Context c, int res, int tint, int rippleColor, String description) {
         ImageView iv = iconButton(c, res, tint, rippleColor);
         iv.setContentDescription(description);
+        if (description != null) iv.setTooltipText(description);
         return iv;
     }
 
@@ -138,7 +139,7 @@ public final class Widgets {
                                      int fg, int heightDp, int padH) {
         LinearLayout b = Ui.row(c);
         b.setGravity(Gravity.CENTER);
-        b.setMinimumHeight(Ui.dp(c, heightDp));
+        b.setMinimumHeight(Ui.dp(c, Math.max(48, heightDp)));
         b.setPadding(Ui.dp(c, padH), 0, Ui.dp(c, padH), 0);
         b.setBackground(background);
         b.setClickable(true);
@@ -178,39 +179,57 @@ public final class Widgets {
 
     public static LinearLayout buttonFilled(Context c, Theme.Palette p, String label, int iconRes) {
         return pill(c, label, iconRes,
-                Ui.selectable(p.primary, Ui.dp(c, 999), Theme.alpha(p.onPrimary, 0.22f)),
+                Ui.selectable(p.primary, Ui.dp(c, Ui.RADIUS_BUTTON), Theme.alpha(p.onPrimary, 0.22f)),
                 p.onPrimary, 46, 22);
     }
 
     public static LinearLayout buttonTonal(Context c, Theme.Palette p, String label, int iconRes) {
         return pill(c, label, iconRes,
-                Ui.selectable(p.primaryContainer, Ui.dp(c, 999),
+                Ui.selectable(p.primaryContainer, Ui.dp(c, Ui.RADIUS_BUTTON),
                         Theme.alpha(p.onPrimaryContainer, 0.16f)),
                 p.onPrimaryContainer, 46, 20);
     }
 
     public static LinearLayout buttonOutlined(Context c, Theme.Palette p, String label, int iconRes) {
         GradientDrawable content = Ui.roundedStroke(Color.TRANSPARENT, p.outline,
-                Ui.dp(c, 1), Ui.dp(c, 999));
+                Ui.dp(c, 1), Ui.dp(c, Ui.RADIUS_BUTTON));
         return pill(c, label, iconRes, Ui.ripple(content, p.ripple), p.primary, 46, 20);
     }
 
     public static LinearLayout buttonText(Context c, Theme.Palette p, String label) {
-        return pill(c, label, 0, Ui.selectable(Color.TRANSPARENT, Ui.dp(c, 999), p.ripple),
-                p.primary, 44, 16);
+        return pill(c, label, 0, Ui.selectable(Color.TRANSPARENT, Ui.dp(c, Ui.RADIUS_BUTTON), p.ripple),
+                p.primary, 48, 16);
     }
 
     public static LinearLayout buttonError(Context c, Theme.Palette p, String label) {
         int fg = Theme.isDarkColor(p.error) ? Color.WHITE : Color.parseColor("#690005");
-        return pill(c, label, 0, Ui.selectable(p.error, Ui.dp(c, 999), Theme.alpha(fg, 0.22f)),
+        return pill(c, label, 0, Ui.selectable(p.error, Ui.dp(c, Ui.RADIUS_BUTTON), Theme.alpha(fg, 0.22f)),
                 fg, 46, 22);
     }
 
     public static LinearLayout extendedFab(Context c, Theme.Palette p, String label, int iconRes) {
         LinearLayout fab = pill(c, label, iconRes,
-                Ui.selectable(p.primary, Ui.dp(c, 18), Theme.alpha(p.onPrimary, 0.22f)),
-                p.onPrimary, 56, 20);
+                Ui.selectable(p.primary, Ui.dp(c, Ui.RADIUS_FAB), Theme.alpha(p.onPrimary, 0.22f)),
+                p.onPrimary, 56, 18);
         fab.setElevation(Ui.dp(c, 6));
+        fab.setTooltipText(label);
+        fab.setContentDescription(label);
+        return fab;
+    }
+
+    /** Standard 56dp circular FAB with a 48dp+ touch area and accessible label. */
+    public static FrameLayout fabCircle(Context c, Theme.Palette p, int iconRes, String description) {
+        FrameLayout fab = new FrameLayout(c);
+        fab.setBackground(Ui.ripple(Ui.circle(p.primary), Theme.alpha(p.onPrimary, 0.22f)));
+        fab.setClipToOutline(true);
+        fab.setElevation(Ui.dp(c, 6));
+        fab.setClickable(true);
+        fab.setFocusable(true);
+        fab.setContentDescription(description);
+        if (description != null) fab.setTooltipText(description);
+        ImageView icon = icon(c, iconRes, p.onPrimary, 24);
+        fab.addView(icon, new FrameLayout.LayoutParams(Ui.dp(c, 24), Ui.dp(c, 24), Gravity.CENTER));
+        fab.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 56), Ui.dp(c, 56)));
         return fab;
     }
 
@@ -219,9 +238,9 @@ public final class Widgets {
     private static Drawable fieldBackground(Context c, Theme.Palette p) {
         StateListDrawable states = new StateListDrawable();
         GradientDrawable focused = Ui.roundedStroke(p.surfaceLow, p.primary,
-                Ui.dp(c, 2), Ui.dp(c, 14));
+                Ui.dp(c, 2), Ui.dp(c, Ui.RADIUS_INPUT));
         GradientDrawable normal = Ui.roundedStroke(p.surfaceLow, p.outline,
-                Ui.dp(c, 1), Ui.dp(c, 14));
+                Ui.dp(c, 1), Ui.dp(c, Ui.RADIUS_INPUT));
         states.addState(new int[]{android.R.attr.state_focused}, focused);
         states.addState(new int[]{}, normal);
         return states;
@@ -313,7 +332,7 @@ public final class Widgets {
                 Ui.dp(activity, 24), Ui.dp(activity, 24));
 
         LinearLayout card = Ui.column(activity);
-        card.setBackground(Ui.rounded(p.surfaceHigh, Ui.dp(activity, 28)));
+        card.setBackground(Ui.rounded(p.surfaceHigh, Ui.dp(activity, 24)));
         card.setPadding(Ui.dp(activity, 24), Ui.dp(activity, 24),
                 Ui.dp(activity, 24), Ui.dp(activity, 18));
         card.setElevation(Ui.dp(activity, 8));
@@ -351,10 +370,11 @@ public final class Widgets {
             if (onConfirm != null) onConfirm.run();
         });
 
-        outer.addView(card, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        int cardW = Math.max(Ui.dp(activity, 280), Math.min(
+                Ui.screenWidthPx(activity) - Ui.dp(activity, 48), Ui.dp(activity, 400)));
+        outer.addView(card, new FrameLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         d.setContentView(outer);
-        configureCenteredDialog(activity, d, 420);
+        configureCenteredDialog(activity, d, 400);
         d.show();
     }
 
@@ -367,7 +387,7 @@ public final class Widgets {
                 Ui.dp(activity, 24), Ui.dp(activity, 24));
 
         LinearLayout card = Ui.column(activity);
-        card.setBackground(Ui.rounded(p.surfaceHigh, Ui.dp(activity, 28)));
+        card.setBackground(Ui.rounded(p.surfaceHigh, Ui.dp(activity, 24)));
         card.setPadding(Ui.dp(activity, 24), Ui.dp(activity, 24),
                 Ui.dp(activity, 24), Ui.dp(activity, 18));
         card.setElevation(Ui.dp(activity, 8));
@@ -410,24 +430,27 @@ public final class Widgets {
             if (onResult != null) onResult.accept(value);
         });
 
-        outer.addView(card, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        int cardW = Math.max(Ui.dp(activity, 280), Math.min(
+                Ui.screenWidthPx(activity) - Ui.dp(activity, 48), Ui.dp(activity, 400)));
+        outer.addView(card, new FrameLayout.LayoutParams(cardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         d.setContentView(outer);
-        configureCenteredDialog(activity, d, 420);
+        configureCenteredDialog(activity, d, 400);
         d.show();
     }
 
     private static void configureCenteredDialog(Activity activity, Dialog d, int maxWidthDp) {
         Window w = d.getWindow();
         if (w == null) return;
+        // Same window mode as showSheet (MATCH_PARENT window width + inner card
+        // width) so dim and transparent background behave consistently.
         w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        int width = Math.min(Ui.screenWidthPx(activity) - Ui.dp(activity, 48), Ui.dp(activity, maxWidthDp));
+        w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
         WindowManager.LayoutParams lp = w.getAttributes();
-        lp.width = Math.max(Ui.dp(activity, 280), width);
+        lp.width = WindowManager.LayoutParams.MATCH_PARENT;
         lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
         lp.gravity = Gravity.CENTER;
-        lp.dimAmount = 0.45f;
-        w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        lp.dimAmount = 0.42f;
+        lp.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
         w.setAttributes(lp);
     }
 

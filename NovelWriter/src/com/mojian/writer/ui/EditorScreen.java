@@ -17,6 +17,7 @@ import android.text.InputType;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextWatcher;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -26,6 +27,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -38,6 +40,7 @@ import com.mojian.writer.R;
 import com.mojian.writer.data.Store;
 import com.mojian.writer.model.Book;
 import com.mojian.writer.model.Chapter;
+import com.mojian.writer.model.SettingItem;
 
 import java.time.LocalDate;
 import java.util.ArrayDeque;
@@ -85,11 +88,14 @@ public class EditorScreen {
     private LinearLayout formatButton;
     private TextView formatLabel;
     private View bottomDivider;
+    private LinearLayout bottomCluster;
+    private LinearLayout goalRow;
+    private TextView goalText;
+    private TextView refButton;
     private LinearProgressView goalProgress;
     private FrameLayout editorArea;
     private ScrollView editorScroll;
     private LinearLayout editorContainer;
-    private EditText titleEdit;
     private EditText bodyEdit;
     private TextView smallTitle;
     private TextView statusText;
@@ -97,7 +103,7 @@ public class EditorScreen {
     private CountUpTextView wordCountText;
     private TextView readingTimeText;
     private CountUpTextView focusCount;
-    private ImageView focusExit;
+    private LinearLayout focusExit;
     private ImageView undoBtn;
     private ImageView redoBtn;
     private TextView sidebarCurrentTitle;
@@ -110,8 +116,8 @@ public class EditorScreen {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable saveRunnable = () -> saveNow(false);
 
-    private Typography.FirstLineIndentSpan indentSpan;
-    private int appliedIndentPx = -1;
+    private boolean applyingTypographySpans;
+    private boolean saveFailed;
 
     private final ArrayDeque<String> undoStack = new ArrayDeque<>();
     private final ArrayDeque<String> redoStack = new ArrayDeque<>();
@@ -247,29 +253,54 @@ public class EditorScreen {
         if (bodyEdit == null) return;
         bodyEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSize);
         bodyEdit.setTypeface(Ui.typeface(editorFontFamily(), 400));
-        bodyEdit.setLineSpacing(paragraphSpacingPx(), lineSpacing);
-        ensureIndentSpan(bodyEdit.getText(), true);
+        // Extra spacing is applied only at paragraph ends via LineHeightSpan,
+        // never to every wrapped line via setLineSpacing's extra parameter.
+        bodyEdit.setLineSpacing(0, lineSpacing);
+        refreshBodyParagraphSpans();
+        applyEditorPadding();
     }
 
-    private void ensureIndentSpan(Editable text, boolean force) {
-        if (bodyEdit == null || text == null) return;
-        if (firstLineIndent <= 0) {
-            if (indentSpan != null && text.getSpanStart(indentSpan) >= 0) {
-                text.removeSpan(indentSpan);
+    /** Rebuilds per-paragraph indent + paragraph-end spacing spans safely. */
+    private void refreshBodyParagraphSpans() {
+        if (bodyEdit == null || applyingTypographySpans) return;
+        applyingTypographySpans = true;
+        try {
+            Editable text = bodyEdit.getText();
+            if (text == null) return;
+            for (Typography.FirstLineIndentSpan span
+                    : text.getSpans(0, text.length(), Typography.FirstLineIndentSpan.class)) {
+                text.removeSpan(span);
             }
-            appliedIndentPx = 0;
-            return;
-        }
-        if (indentSpan == null) indentSpan = new Typography.FirstLineIndentSpan(0);
-        int px = Math.round(firstLineIndent * bodyEdit.getTextSize());
-        boolean missing = text.length() > 0
-                && (text.getSpanStart(indentSpan) != 0 || text.getSpanEnd(indentSpan) != text.length());
-        if (!force && !missing && px == appliedIndentPx) return;
-        indentSpan.setIndent(px);
-        appliedIndentPx = px;
-        if (text.getSpanStart(indentSpan) >= 0) text.removeSpan(indentSpan);
-        if (text.length() > 0) {
-            text.setSpan(indentSpan, 0, text.length(), Spanned.SPAN_INCLUSIVE_INCLUSIVE);
+            for (Typography.ParagraphSpacingSpan span
+                    : text.getSpans(0, text.length(), Typography.ParagraphSpacingSpan.class)) {
+                text.removeSpan(span);
+            }
+
+            int indentPx = firstLineIndent <= 0
+                    ? 0 : Math.round(firstLineIndent * bodyEdit.getTextSize());
+            int extraPx = paragraphSpacingPx();
+            int length = text.length();
+            int start = 0;
+            while (start < length) {
+                int nl = TextUtils.indexOf(text, '\n', start);
+                int end = nl < 0 ? length : nl;
+                if (end > start) {
+                    if (indentPx > 0) {
+                        text.setSpan(new Typography.FirstLineIndentSpan(indentPx), start, end,
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
+                    boolean blankLineFollows = nl >= 0 && nl + 1 < length
+                            && text.charAt(nl + 1) == '\n';
+                    if (extraPx > 0 && !blankLineFollows) {
+                        text.setSpan(new Typography.ParagraphSpacingSpan(extraPx), end - 1, end,
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
+                }
+                if (nl < 0) break;
+                start = nl + 1;
+            }
+        } finally {
+            applyingTypographySpans = false;
         }
     }
 
@@ -333,62 +364,17 @@ public class EditorScreen {
 
         editorContainer = Ui.column(host);
         editorContainer.setBackgroundColor(editorBg);
-        editorContainer.setPadding(0, Ui.dp(host, 8), 0, Ui.dp(host, 56));
+        editorContainer.setPadding(0, Ui.dp(host, 8), 0, Ui.dp(host, 104));
         editorScroll.addView(editorContainer, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Chapter marker.
-        LinearLayout marker = Ui.row(host);
-        TextView idxView = Ui.text(host, "第 " + Math.max(1, chapterIndex + 1) + " 章",
-                12, editorAccent, 700);
-        marker.addView(idxView);
-        TextView dot = Ui.text(host, "  ·  ", 12, editorMuted, 500);
-        marker.addView(dot);
-        marker.addView(Ui.text(host, "正文", 12, editorMuted, 600));
-        editorContainer.addView(marker, Ui.matchWrap());
-
-        // Chapter title.
-        titleEdit = new EditText(host);
-        titleEdit.setBackground(null);
-        titleEdit.setPadding(0, 0, 0, 0);
-        titleEdit.setHint("章节标题");
-        titleEdit.setHintTextColor(editorHint);
-        titleEdit.setTextColor(editorText);
-        titleEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        titleEdit.setSingleLine(false);
-        titleEdit.setMaxLines(2);
-        titleEdit.setImeOptions(EditorInfo.IME_ACTION_NEXT);
-        titleEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
-        titleEdit.setTypeface(Ui.typeface("serif", 700));
-        titleEdit.setIncludeFontPadding(false);
-        titleEdit.setHighlightColor(Theme.alpha(editorAccent, 0.22f));
-        titleEdit.setText(chapter.title == null ? "" : chapter.title);
-        titleEdit.setSelection(titleEdit.getText().length());
-        titleEdit.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_NEXT || actionId == EditorInfo.IME_ACTION_DONE) {
-                bodyEdit.requestFocus();
-                return true;
-            }
-            return false;
-        });
-        titleEdit.setOnKeyListener((v, keyCode, event) -> {
-            if (keyCode == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN) {
-                bodyEdit.requestFocus();
-                return true;
-            }
-            return false;
-        });
-        LinearLayout.LayoutParams tlp = Ui.matchWrap();
-        tlp.topMargin = Ui.dp(host, 8);
-        editorContainer.addView(titleEdit, tlp);
-
-        View divider = new View(host);
-        divider.setBackgroundColor(Theme.alpha(editorOutline, 0.7f));
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(host, 1)));
-        dlp.topMargin = Ui.dp(host, 12);
-        dlp.bottomMargin = Ui.dp(host, 16);
-        editorContainer.addView(divider, dlp);
+        // Lightweight chapter marker; chapter name lives in the top bar
+        // (tap to rename), so it is not repeated as a 26sp heading here.
+        TextView marker = Ui.text(host, "第 " + Math.max(1, chapterIndex + 1) + " 章",
+                11, editorAccent, 700);
+        LinearLayout.LayoutParams mlp = Ui.matchWrap();
+        mlp.bottomMargin = Ui.dp(host, 8);
+        editorContainer.addView(marker, mlp);
 
         // Body editor.
         bodyEdit = new EditText(host);
@@ -401,7 +387,7 @@ public class EditorScreen {
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         bodyEdit.setTypeface(Ui.typeface(editorFontFamily(), 400));
         bodyEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSize);
-        bodyEdit.setLineSpacing(paragraphSpacingPx(), lineSpacing);
+        bodyEdit.setLineSpacing(0, lineSpacing);
         bodyEdit.setGravity(Gravity.TOP | Gravity.START);
         bodyEdit.setHorizontallyScrolling(false);
         bodyEdit.setVerticalScrollBarEnabled(false);
@@ -413,9 +399,10 @@ public class EditorScreen {
         bodyEdit.setSelection(lastSnapshotText.length());
         bodyEdit.addTextChangedListener(new SimpleWatcher() {
             @Override public void afterTextChanged(Editable s) {
+                if (applyingTypographySpans) return;
                 String text = s == null ? "" : s.toString();
                 chapter.setContent(text);
-                ensureIndentSpan(s, false);
+                refreshBodyParagraphSpans();
                 if (!applyingHistory) {
                     long now = SystemClock.uptimeMillis();
                     if (now - lastSnapshotTime > 700L) {
@@ -437,35 +424,28 @@ public class EditorScreen {
         editorContainer.addView(bodyEdit, Ui.matchWrap());
         applyTextFormatting();
 
-        titleEdit.addTextChangedListener(new SimpleWatcher() {
-            @Override public void afterTextChanged(Editable s) {
-                String value = s == null ? "" : s.toString();
-                chapter.title = value;
-                String display = value.trim().isEmpty() ? "未命名章节" : value.trim();
-                if (smallTitle != null) smallTitle.setText(display);
-                if (sidebarCurrentTitle != null) sidebarCurrentTitle.setText(display);
-                dirty = true;
-                scheduleSave();
-            }
-        });
-
-        // Focus-mode floating controls.
-        focusExit = new ImageView(host);
-        focusExit.setImageResource(R.drawable.ic_fullscreen_exit);
+        // Focus-mode floating controls.        // Focus-mode floating controls.
+        focusExit = Ui.row(host);
+        focusExit.setGravity(Gravity.CENTER);
+        focusExit.setPadding(Ui.dp(host, 12), 0, Ui.dp(host, 14), 0);
         focusExit.setContentDescription("退出专注模式");
-        focusExit.setColorFilter(editorText);
-        focusExit.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        focusExit.setPadding(Ui.dp(host, 11), Ui.dp(host, 11), Ui.dp(host, 11), Ui.dp(host, 11));
-        focusExit.setBackground(Ui.selectable(editorSurface, Ui.dp(host, 999),
-                Theme.alpha(editorText, 0.10f)));
+        focusExit.setTooltipText("退出专注模式");
+        focusExit.setBackground(Ui.selectable(editorSurface, Ui.dp(host, Ui.RADIUS_BUTTON),
+                Theme.alpha(editorText, 0.12f)));
+        focusExit.setClipToOutline(true);
         focusExit.setClickable(true);
         focusExit.setFocusable(true);
         focusExit.setElevation(Ui.dp(host, 4));
         focusExit.setVisibility(View.GONE);
         focusExit.setOnClickListener(v -> setFocusMode(false));
+        ImageView exitIcon = Widgets.icon(host, R.drawable.ic_fullscreen_exit, editorText, 16);
+        LinearLayout.LayoutParams eil = new LinearLayout.LayoutParams(Ui.dp(host, 16), Ui.dp(host, 16));
+        eil.setMarginEnd(Ui.dp(host, 5));
+        focusExit.addView(exitIcon, eil);
+        focusExit.addView(Ui.text(host, "退出专注", 13, editorText, 600));
         FrameLayout.LayoutParams felp = new FrameLayout.LayoutParams(
-                Ui.dp(host, 44), Ui.dp(host, 44), Gravity.TOP | Gravity.END);
-        felp.setMargins(0, Ui.dp(host, 12), Ui.dp(host, 16), 0);
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(host, 48), Gravity.BOTTOM | Gravity.END);
+        felp.setMargins(0, 0, Ui.dp(host, 16), Ui.dp(host, 16));
         editorArea.addView(focusExit, felp);
 
         focusCount = new CountUpTextView(host);
@@ -479,21 +459,37 @@ public class EditorScreen {
         fclp.setMargins(Ui.dp(host, 20), 0, 0, Ui.dp(host, 18));
         editorArea.addView(focusCount, fclp);
 
+        bottomCluster = Ui.column(host);
+        mainColumn.addView(bottomCluster, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        goalRow = Ui.row(host);
+        goalRow.setGravity(Gravity.CENTER_VERTICAL);
+        goalRow.setPadding(Ui.dp(host, 16), 0, Ui.dp(host, 16), 0);
+        goalRow.setBackgroundColor(editorBar);
+        bottomCluster.addView(goalRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 26)));
+
+        goalText = Ui.text(host, "", 11, editorMuted, 600);
+        goalText.setSingleLine(true);
+        goalRow.addView(goalText, Ui.wrapWrap());
+
         goalProgress = new LinearProgressView(host);
         goalProgress.setColors(Theme.alpha(editorOutline, 0.85f), editorAccent);
         goalProgress.setProgress(0f);
         goalProgress.setContentDescription("今日写作目标进度");
-        mainColumn.addView(goalProgress, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 4)));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(0, Ui.dp(host, 3), 1f);
+        glp.setMarginStart(Ui.dp(host, 10));
+        goalRow.addView(goalProgress, glp);
 
         bottomDivider = new View(host);
         bottomDivider.setBackgroundColor(Theme.alpha(editorOutline, 0.7f));
-        mainColumn.addView(bottomDivider, new LinearLayout.LayoutParams(
+        bottomCluster.addView(bottomDivider, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(host, 1))));
 
         bottomBar = buildBottomBar();
-        mainColumn.addView(bottomBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 60)));
+        bottomCluster.addView(bottomBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 56)));
 
         applyEditorPadding();
         updateWordCounts();
@@ -504,7 +500,7 @@ public class EditorScreen {
     private LinearLayout buildTopBar() {
         LinearLayout bar = Ui.row(host);
         bar.setMinimumHeight(Ui.dp(host, 56));
-        bar.setPadding(Ui.dp(host, 8), Ui.dp(host, 6), Ui.dp(host, 8), Ui.dp(host, 6));
+        bar.setPadding(Ui.dp(host, 8), Ui.dp(host, 4), Ui.dp(host, 8), Ui.dp(host, 4));
         bar.setBackgroundColor(editorBg);
 
         ImageView back = Widgets.iconButton(host, R.drawable.ic_arrow_back, editorText,
@@ -520,12 +516,19 @@ public class EditorScreen {
         smallTitle = Ui.text(host, chapter.displayTitle(), 15, editorText, 600);
         smallTitle.setSingleLine(true);
         smallTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        smallTitle.setContentDescription("章节标题：" + chapter.displayTitle() + "，点击重命名");
+        smallTitle.setTooltipText("点击重命名章节");
+        smallTitle.setOnClickListener(v -> renameChapter());
         statusBase = initialStatus();
-        statusText = Ui.text(host, withSessionDelta(statusBase), 11, editorMuted, 500);
+        statusText = Ui.text(host, statusBase, 11, editorMuted, 500);
         statusText.setSingleLine(true);
         statusText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        statusText.setTooltipText("保存状态（未保存时点击保存）");
+        statusText.setOnClickListener(v -> {
+            if (dirty || saveFailed || !autoSave) saveNow(true);
+        });
         LinearLayout.LayoutParams slp = Ui.wrapWrap();
-        slp.topMargin = Ui.dp(host, 2);
+        slp.topMargin = Ui.dp(host, 1);
         titles.addView(smallTitle, Ui.matchWrap());
         titles.addView(statusText, slp);
         bar.addView(titles, tlp);
@@ -533,25 +536,21 @@ public class EditorScreen {
         if (!wide) {
             ImageView toc = Widgets.iconButton(host, R.drawable.ic_toc, editorText,
                     Theme.alpha(editorText, 0.10f), "章节目录");
+            toc.setTooltipText("章节目录");
             toc.setOnClickListener(v -> showChapterSheet());
             textIcons.add(toc);
             bar.addView(toc);
         }
-        if (!autoSave) {
-            ImageView save = Widgets.iconButton(host, R.drawable.ic_save, editorText,
-                    Theme.alpha(editorText, 0.10f), "保存");
-            save.setOnClickListener(v -> saveNow(true));
-            textIcons.add(save);
-            bar.addView(save);
-        }
         ImageView focus = Widgets.iconButton(host, R.drawable.ic_focus, editorText,
                 Theme.alpha(editorText, 0.10f), "专注模式");
+        focus.setTooltipText("进入专注模式");
         focus.setOnClickListener(v -> setFocusMode(true));
         textIcons.add(focus);
         bar.addView(focus);
 
         ImageView more = Widgets.iconButton(host, R.drawable.ic_more, editorText,
                 Theme.alpha(editorText, 0.10f), "更多");
+        more.setTooltipText("更多操作");
         more.setOnClickListener(v -> showEditorActions());
         textIcons.add(more);
         bar.addView(more);
@@ -560,54 +559,79 @@ public class EditorScreen {
 
     private LinearLayout buildBottomBar() {
         LinearLayout bar = Ui.row(host);
-        bar.setPadding(Ui.dp(host, 20), 0, Ui.dp(host, 8), 0);
+        bar.setPadding(Ui.dp(host, 14), 0, Ui.dp(host, 4), 0);
         bar.setBackgroundColor(editorBar);
 
+        LinearLayout infoCol = Ui.column(host);
+        infoCol.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams iclp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        bar.addView(infoCol, iclp);
+
         wordCountText = new CountUpTextView(host);
-        Ui.setFont(wordCountText, "sans-serif", 700, 13, editorAccent);
-        wordCountText.setNumberAffixes("", " 字");
-        bar.addView(wordCountText);
+        Ui.setFont(wordCountText, "sans-serif", 700, 12.5f, editorAccent);
+        wordCountText.setNumberAffixes("本章 ", " 字");
+        wordCountText.setSingleLine(true);
+        wordCountText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        infoCol.addView(wordCountText, Ui.matchWrap());
+
         readingTimeText = Ui.text(host, "", 11, editorMuted, 500);
+        readingTimeText.setSingleLine(true);
+        readingTimeText.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams rlp = Ui.wrapWrap();
-        rlp.setMarginStart(Ui.dp(host, 6));
-        bar.addView(readingTimeText, rlp);
-        bar.addView(Ui.spacer(host));
+        rlp.topMargin = Ui.dp(host, 1);
+        infoCol.addView(readingTimeText, rlp);
+
+        refButton = Ui.text(host, "@ 引用", 13, editorText, 600);
+        refButton.setGravity(Gravity.CENTER);
+        refButton.setSingleLine(true);
+        refButton.setPadding(Ui.dp(host, 10), 0, Ui.dp(host, 10), 0);
+        refButton.setBackground(Ui.selectable(editorSurface, Ui.dp(host, Ui.RADIUS_BUTTON),
+                Theme.alpha(editorText, 0.10f)));
+        refButton.setClickable(true);
+        refButton.setFocusable(true);
+        refButton.setContentDescription("@ 引用设定");
+        refButton.setTooltipText("@ 引用人物、地点或世界观设定");
+        refButton.setOnClickListener(v -> showSettingReferenceSheet());
+        LinearLayout.LayoutParams reflp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(host, 48));
+        reflp.setMarginStart(Ui.dp(host, 6));
+        bar.addView(refButton, reflp);
 
         undoBtn = Widgets.iconButton(host, R.drawable.ic_undo, editorText,
                 Theme.alpha(editorText, 0.10f), "撤销");
-        undoBtn.setPadding(Ui.dp(host, 9), Ui.dp(host, 9), Ui.dp(host, 9), Ui.dp(host, 9));
         undoBtn.setOnClickListener(v -> performUndo());
         textIcons.add(undoBtn);
-        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(Ui.dp(host, 40), Ui.dp(host, 40));
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(Ui.dp(host, 48), Ui.dp(host, 48));
         bar.addView(undoBtn, ulp);
 
         redoBtn = Widgets.iconButton(host, R.drawable.ic_redo, editorText,
                 Theme.alpha(editorText, 0.10f), "重做");
-        redoBtn.setPadding(Ui.dp(host, 9), Ui.dp(host, 9), Ui.dp(host, 9), Ui.dp(host, 9));
         redoBtn.setOnClickListener(v -> performRedo());
         textIcons.add(redoBtn);
-        LinearLayout.LayoutParams rdp = new LinearLayout.LayoutParams(Ui.dp(host, 40), Ui.dp(host, 40));
+        LinearLayout.LayoutParams rdp = new LinearLayout.LayoutParams(Ui.dp(host, 48), Ui.dp(host, 48));
         bar.addView(redoBtn, rdp);
 
         if (wide) {
             formatButton = Ui.row(host);
             formatButton.setGravity(Gravity.CENTER);
             formatButton.setMinimumHeight(Ui.dp(host, 40));
-            formatButton.setPadding(Ui.dp(host, 12), 0, Ui.dp(host, 15), 0);
-            formatButton.setBackground(Ui.selectable(editorSurface, Ui.dp(host, 999),
+            formatButton.setPadding(Ui.dp(host, 12), 0, Ui.dp(host, 14), 0);
+            formatButton.setBackground(Ui.selectable(editorSurface, Ui.dp(host, Ui.RADIUS_BUTTON),
                     Theme.alpha(editorText, 0.10f)));
             formatButton.setClickable(true);
             formatButton.setFocusable(true);
             ImageView fi = Widgets.icon(host, R.drawable.ic_text_format, editorAccent, 18);
             LinearLayout.LayoutParams filp = new LinearLayout.LayoutParams(Ui.dp(host, 18), Ui.dp(host, 18));
-            filp.setMarginEnd(Ui.dp(host, 7));
+            filp.setMarginEnd(Ui.dp(host, 6));
             formatButton.addView(fi, filp);
             accentIcons.add(fi);
             formatLabel = Ui.text(host, "排版", 13, editorAccent, 600);
             formatButton.addView(formatLabel);
             formatButton.setOnClickListener(v -> showTypographySheet());
-            LinearLayout.LayoutParams flp = Ui.wrapWrap();
-            flp.setMarginStart(Ui.dp(host, 6));
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(host, 48));
+            flp.setMarginStart(Ui.dp(host, 4));
             bar.addView(formatButton, flp);
         } else {
             ImageView format = Widgets.iconButton(host, R.drawable.ic_text_format, editorAccent,
@@ -622,18 +646,29 @@ public class EditorScreen {
     private String initialStatus() {
         if (chapter == null) return "";
         if (chapter.updatedAt <= 0) return "新章节";
-        return "已保存 · " + Ui.formatClock(chapter.updatedAt);
+        return "已保存 " + Ui.formatClock(chapter.updatedAt);
     }
 
     private void applyEditorPadding() {
         if (editorContainer == null) return;
         int padH = computeEditorPaddingDp();
-        editorContainer.setPadding(Ui.dp(host, padH), Ui.dp(host, 8),
-                Ui.dp(host, padH), Ui.dp(host, 56));
+        editorContainer.setPadding(Ui.dp(host, padH), Ui.dp(host, 12),
+                Ui.dp(host, padH), Ui.dp(host, focusMode ? 96 : 104));
     }
 
     private int computeEditorPaddingDp() {
-        if (!wide) return 22;
+        if (!wide) {
+            // Keep ~17 Chinese characters per line where possible: respect SP
+            // scaling but let side margins flex within 14–22dp on narrow phones.
+            float screenW = Ui.screenWidthPx(host);
+            float textSizePx = bodyEdit != null ? bodyEdit.getTextSize() : Ui.sp(host, fontSize);
+            int padEachPx = Math.round((screenW - textSizePx * 17f) / 2f);
+            int minPx = Ui.dp(host, 14);
+            int maxPx = Ui.dp(host, 22);
+            padEachPx = Math.max(minPx, Math.min(maxPx, padEachPx));
+            return Math.max(14, Math.round(padEachPx
+                    / host.getResources().getDisplayMetrics().density));
+        }
         int area = Ui.screenWidthDp(host) - (focusMode ? 0 : 286);
         int target = 760;
         if (area <= target) return 28;
@@ -648,13 +683,13 @@ public class EditorScreen {
         if (wordCountText != null) wordCountText.setCount(count);
         sessionDelta = count - sessionStartWords;
         if (count == 0) {
-            if (readingTimeText != null) readingTimeText.setText("· 尚未开始");
+            if (readingTimeText != null) readingTimeText.setText("尚未开始");
             if (focusCount != null) {
                 focusCount.setNumberAffixes("", " 字 · 尚未开始");
                 focusCount.setCount(count);
             }
         } else {
-            if (readingTimeText != null) readingTimeText.setText("· 约 " + minutes + " 分钟");
+            if (readingTimeText != null) readingTimeText.setText("约 " + minutes + " 分钟");
             if (focusCount != null) {
                 String suffix = sessionDelta > 0
                         ? " 字 · 本次 +" + Ui.formatNumber(sessionDelta)
@@ -684,11 +719,15 @@ public class EditorScreen {
             goalProgress.setContentDescription("今日已写 " + Ui.formatNumber(currentToday)
                     + " 字，目标 " + Ui.formatNumber(goal) + " 字");
         }
+        if (goalText != null) {
+            goalText.setText("今日 " + Ui.formatNumber(currentToday) + "/"
+                    + Ui.formatNumber(goal) + " 字");
+            goalText.setTextColor(currentToday >= goal ? editorAccent : editorMuted);
+        }
         if (!goalNotified && dayBaseToday < goal && currentToday >= goal) {
             goalNotified = true;
             host.snack("今日目标已达成，继续保持！");
         }
-        setStatus(statusBase);
     }
 
     /** Moves the daily counter across midnight without losing the previous day's words. */
@@ -707,15 +746,10 @@ public class EditorScreen {
 
     private void setStatus(String base) {
         statusBase = base == null ? "" : base;
-        if (statusText != null) statusText.setText(withSessionDelta(statusBase));
-    }
-
-    private String withSessionDelta(String base) {
-        String value = base == null ? "" : base;
-        if (sessionDelta > 0) {
-            return value + " · 本次 +" + Ui.formatNumber(sessionDelta) + " 字";
+        if (statusText != null) {
+            statusText.setText(statusBase);
+            statusText.setContentDescription("保存状态：" + statusBase);
         }
-        return value;
     }
 
     private void pushUndoSnapshot(String snapshot) {
@@ -769,7 +803,9 @@ public class EditorScreen {
 
     private void scheduleSave() {
         handler.removeCallbacks(saveRunnable);
-        setStatus(autoSave ? "正在保存…" : "未保存");
+        saveFailed = false;
+        if (statusText != null) statusText.setTextColor(editorMuted);
+        setStatus(autoSave ? "保存中…" : "未保存 · 点击保存");
         if (autoSave) handler.postDelayed(saveRunnable, 800L);
     }
 
@@ -777,24 +813,43 @@ public class EditorScreen {
         saveNow(false);
     }
 
-    private void saveNow(boolean manual) {
+    private boolean saveNow(boolean manual) {
         handler.removeCallbacks(saveRunnable);
-        if (!valid) return;
-        if (!dirty && !manual) {
+        if (!valid) return false;
+        if (!dirty && !manual && !saveFailed) {
             store.setLastOpened(bookId, chapterId);
-            return;
+            return true;
         }
-        if (titleEdit != null) chapter.title = titleEdit.getText().toString().trim();
+        saveFailed = false;
+        if (statusText != null) statusText.setTextColor(editorMuted);
+        setStatus("保存中…");
         if (bodyEdit != null) chapter.setContent(bodyEdit.getText().toString());
         long now = System.currentTimeMillis();
         chapter.updatedAt = now;
         book.updatedAt = now;
-        store.saveLibrary();
-        store.saveStats();
-        store.setLastOpened(bookId, chapterId);
-        dirty = false;
-        setStatus("已保存 · " + Ui.formatClock(now));
-        if (manual) host.snack("已保存");
+        boolean ok;
+        try {
+            boolean libraryOk = store.saveLibraryWithResult();
+            boolean statsOk = store.saveStatsWithResult();
+            store.setLastOpened(bookId, chapterId);
+            ok = libraryOk && statsOk;
+        } catch (RuntimeException e) {
+            e.printStackTrace();
+            ok = false;
+        }
+        if (ok) {
+            dirty = false;
+            if (statusText != null) statusText.setTextColor(editorMuted);
+            setStatus("已保存 " + Ui.formatClock(now));
+            if (manual) host.snack("已保存");
+            return true;
+        }
+        saveFailed = true;
+        dirty = true;
+        if (statusText != null) statusText.setTextColor(p.error);
+        setStatus("保存失败 · 点此重试");
+        host.snack("保存失败，请检查存储空间后重试");
+        return false;
     }
 
     public void handleBack() {
@@ -806,7 +861,7 @@ public class EditorScreen {
             setFocusMode(false);
             return;
         }
-        saveNow(false);
+        if (!saveNow(false) && dirty) return;
         if (host.isEditorFromWorkbench()) {
             host.closeEditorToWorkbench();
         } else {
@@ -819,9 +874,7 @@ public class EditorScreen {
         boolean reduced = Motion.reduced(host);
         if (enabled) {
             fadeBar(topBar, true, reduced);
-            fadeBar(bottomBar, true, reduced);
-            fadeBar(bottomDivider, true, reduced);
-            fadeBar(goalProgress, true, reduced);
+            fadeBar(bottomCluster, true, reduced);
             fadeBar(sidebarWrapper, true, reduced);
             if (focusExit != null) {
                 focusExit.setVisibility(View.VISIBLE);
@@ -831,15 +884,9 @@ public class EditorScreen {
                             .setInterpolator(Motion.EMPHASIZED_DECELERATE).start();
                 }
             }
-            if (focusCount != null) {
-                focusCount.setVisibility(View.VISIBLE);
-                if (!reduced) {
-                    focusCount.setAlpha(0f);
-                    focusCount.setTranslationY(Ui.dp(host, 10));
-                    focusCount.animate().alpha(1f).translationY(0f).setDuration(240L)
-                            .setInterpolator(Motion.EMPHASIZED_DECELERATE).start();
-                }
-            }
+            // Distraction-free focus mode hides the floating word-count pill
+            // completely so it can never cover manuscript text.
+            if (focusCount != null) focusCount.setVisibility(View.GONE);
             // On wide screens the sidebar still occupies its column while it
             // fades out; recentre the manuscript once the column is gone.
             if (sidebarWrapper != null && !reduced) {
@@ -849,9 +896,7 @@ public class EditorScreen {
             }
         } else {
             fadeBar(topBar, false, reduced);
-            fadeBar(bottomBar, false, reduced);
-            fadeBar(bottomDivider, false, reduced);
-            fadeBar(goalProgress, false, reduced);
+            fadeBar(bottomCluster, false, reduced);
             fadeBar(sidebarWrapper, false, reduced);
             if (focusExit != null) {
                 if (reduced) focusExit.setVisibility(View.GONE);
@@ -981,19 +1026,18 @@ public class EditorScreen {
             list.addView(row, rlp);
         }
 
-        int onAccent = Theme.onColor(editorAccent);
         LinearLayout add = Ui.row(host);
         add.setGravity(Gravity.CENTER);
-        add.setMinimumHeight(Ui.dp(host, 46));
-        add.setBackground(Ui.selectable(editorAccent, Ui.dp(host, 16),
-                Theme.alpha(onAccent, 0.20f)));
+        add.setMinimumHeight(Ui.dp(host, 48));
+        add.setBackground(Ui.selectable(Theme.blend(editorAccent, editorSurface, 0.82f),
+                Ui.dp(host, Ui.RADIUS_BUTTON), Theme.alpha(editorAccent, 0.18f)));
         add.setClickable(true);
         add.setFocusable(true);
-        ImageView plus = Widgets.icon(host, R.drawable.ic_add, onAccent, 18);
+        ImageView plus = Widgets.icon(host, R.drawable.ic_add, editorAccent, 18);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(Ui.dp(host, 18), Ui.dp(host, 18));
         plp.setMarginEnd(Ui.dp(host, 8));
         add.addView(plus, plp);
-        add.addView(Ui.text(host, "新建章节", 14, onAccent, 700));
+        add.addView(Ui.text(host, "新建章节", 14, editorAccent, 700));
         add.setOnClickListener(v -> createChapterAndOpen());
         LinearLayout.LayoutParams alp = Ui.matchWrap();
         alp.topMargin = Ui.dp(host, 8);
@@ -1003,13 +1047,19 @@ public class EditorScreen {
 
     private void switchChapter(String newChapterId) {
         if (!valid || newChapterId == null || newChapterId.equals(chapterId)) return;
-        saveNow(false);
+        if (!saveNow(false) && dirty) {
+            host.snack("请先处理保存失败，再切换章节");
+            return;
+        }
         host.openEditor(bookId, newChapterId);
     }
 
     private void createChapterAndOpen() {
         if (!valid) return;
-        saveNow(false);
+        if (!saveNow(false) && dirty) {
+            host.snack("请先处理保存失败，再新建章节");
+            return;
+        }
         Chapter created = store.createChapter(book);
         host.openEditor(book.id, created.id);
         host.snack("已创建新章节");
@@ -1095,37 +1145,255 @@ public class EditorScreen {
         holder[0] = host.showSheet(content);
     }
 
+    // ------------------------------------------------------- @ Setting reference
+
+    private void showSettingReferenceSheet() {
+        LinearLayout content = Ui.column(host);
+        content.setPadding(Ui.dp(host, 20), Ui.dp(host, 4), Ui.dp(host, 20), Ui.dp(host, 16));
+
+        content.addView(Ui.serif(host, "插入设定引用", 20, p.onSurface, 700), Ui.matchWrap());
+        TextView sub = Ui.text(host, "点选人物、地点或世界观条目，名称会插入到当前光标处。",
+                12, p.onSurfaceVariant, 500);
+        sub.setLineSpacing(0, 1.2f);
+        LinearLayout.LayoutParams slp = Ui.matchWrap();
+        slp.topMargin = Ui.dp(host, 4);
+        content.addView(sub, slp);
+
+        HorizontalScrollView chipScroll = new HorizontalScrollView(host);
+        chipScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout chipRow = Ui.row(host);
+        chipScroll.addView(chipRow, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams cslp = Ui.matchWrap();
+        cslp.topMargin = Ui.dp(host, 12);
+        content.addView(chipScroll, cslp);
+
+        String[] filters = new String[SettingItem.CATEGORY_LABELS.length + 1];
+        filters[0] = "全部";
+        System.arraycopy(SettingItem.CATEGORY_LABELS, 0, filters, 1,
+                SettingItem.CATEGORY_LABELS.length);
+        final int[] filter = {-1};
+        final TextView[] chipViews = new TextView[filters.length];
+
+        ScrollView scroll = new ScrollView(host);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        LinearLayout list = Ui.column(host);
+        scroll.addView(list, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 180));
+        scrollLp.topMargin = Ui.dp(host, 10);
+        content.addView(scroll, scrollLp);
+
+        final Dialog[] holder = new Dialog[1];
+        final Runnable[] renderList = new Runnable[1];
+        renderList[0] = () -> {
+            List<SettingItem> items = new ArrayList<>();
+            for (SettingItem item : book.settingItems) {
+                if (filter[0] < 0 || item.category == filter[0]) items.add(item);
+            }
+            list.removeAllViews();
+            if (items.isEmpty()) {
+                String hint = book.settingItems.isEmpty()
+                        ? "这本书还没有人物、地点或世界观设定，可稍后在作品「设定」页添加。"
+                        : "该分类下还没有设定条目。";
+                TextView empty = Ui.text(host, hint, 13, p.onSurfaceVariant, 500);
+                empty.setGravity(Gravity.CENTER);
+                empty.setPadding(Ui.dp(host, 12), Ui.dp(host, 20), Ui.dp(host, 12), Ui.dp(host, 20));
+                list.addView(empty, Ui.matchWrap());
+            } else {
+                for (int i = 0; i < items.size(); i++) {
+                    final SettingItem item = items.get(i);
+                    LinearLayout row = Ui.row(host);
+                    row.setPadding(Ui.dp(host, 10), Ui.dp(host, 8), Ui.dp(host, 10), Ui.dp(host, 8));
+                    row.setMinimumHeight(Ui.dp(host, 56));
+                    row.setBackground(Ui.selectable(i % 2 == 0 ? p.surfaceContainer : Color.TRANSPARENT,
+                            Ui.dp(host, Ui.RADIUS_BUTTON), p.ripple));
+                    row.setClickable(true);
+                    row.setFocusable(true);
+                    row.setContentDescription(item.displayName() + "，"
+                            + SettingItem.categoryLabel(item.category) + "，点击插入名称");
+
+                    FrameLayout badge = new FrameLayout(host);
+                    badge.setBackground(Ui.rounded(refCategoryBg(item.category),
+                            Ui.dp(host, 10)));
+                    badge.addView(Widgets.icon(host, refCategoryIcon(item.category),
+                                    refCategoryFg(item.category), 18),
+                            new FrameLayout.LayoutParams(Ui.dp(host, 18), Ui.dp(host, 18), Gravity.CENTER));
+                    LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                            Ui.dp(host, 36), Ui.dp(host, 36));
+                    blp.setMarginEnd(Ui.dp(host, 10));
+                    row.addView(badge, blp);
+
+                    LinearLayout texts = Ui.column(host);
+                    TextView name = Ui.text(host, item.displayName(), 14, p.onSurface, 600);
+                    name.setSingleLine(true);
+                    name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    texts.addView(name, Ui.matchWrap());
+                    String desc = item.description == null ? "" : item.description.trim();
+                    if (!desc.isEmpty()) {
+                        TextView d = Ui.text(host, desc, 11, p.onSurfaceVariant, 500);
+                        d.setSingleLine(true);
+                        d.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                        texts.addView(d, Ui.matchWrap());
+                    } else {
+                        TextView d = Ui.text(host, SettingItem.categoryLabel(item.category),
+                                11, p.onSurfaceVariant, 500);
+                        texts.addView(d, Ui.matchWrap());
+                    }
+                    row.addView(texts, new LinearLayout.LayoutParams(
+                            0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    row.setOnClickListener(v -> {
+                        if (holder[0] != null) holder[0].dismiss();
+                        insertSettingName(item.displayName());
+                    });
+                    list.addView(row, Ui.matchWrap());
+                }
+            }
+            int maxH = Math.min(Ui.dp(host, 280), (int) (Ui.screenHeightPx(host) * 0.36f));
+            scrollLp.height = items.isEmpty()
+                    ? Ui.dp(host, 96) : Math.min(maxH, Ui.dp(host, items.size() * 62));
+            scroll.setLayoutParams(scrollLp);
+        };
+
+        for (int i = 0; i < filters.length; i++) {
+            final int cat = i == 0 ? -1 : i - 1;
+            TextView chip = Ui.text(host, filters[i], 12, p.onSurfaceVariant, 600);
+            chip.setSingleLine(true);
+            chip.setGravity(Gravity.CENTER);
+            chip.setMinimumHeight(Ui.dp(host, 40));
+            chip.setPadding(Ui.dp(host, 12), 0, Ui.dp(host, 12), 0);
+            LinearLayout.LayoutParams lp = Ui.wrapWrap();
+            if (i > 0) lp.setMarginStart(Ui.dp(host, 6));
+            chipRow.addView(chip, lp);
+            chipViews[i] = chip;
+            styleRefChip(chip, (filter[0] == cat));
+            chip.setOnClickListener(v -> {
+                filter[0] = cat;
+                for (int k = 0; k < chipViews.length; k++) {
+                    int c = k == 0 ? -1 : k;
+                    styleRefChip(chipViews[k], filter[0] == c);
+                }
+                renderList[0].run();
+            });
+        }
+
+        renderList[0].run();
+        holder[0] = host.showSheet(content);
+    }
+
+    private void styleRefChip(TextView chip, boolean selected) {
+        chip.setBackground(Ui.selectable(selected ? p.primaryContainer : p.surfaceContainer,
+                Ui.dp(host, Ui.RADIUS_CHIP), p.ripple));
+        chip.setTextColor(selected ? p.onPrimaryContainer : p.onSurfaceVariant);
+        chip.setTypeface(Ui.typeface("sans-serif", selected ? 700 : 600));
+        chip.setSelected(selected);
+    }
+
+    private void insertSettingName(String name) {
+        if (bodyEdit == null || name == null || name.isEmpty()) return;
+        bodyEdit.requestFocus();
+        Editable editable = bodyEdit.getText();
+        int start = bodyEdit.getSelectionStart();
+        int end = bodyEdit.getSelectionEnd();
+        if (start < 0) start = editable.length();
+        if (end < 0) end = editable.length();
+        int from = Math.min(start, end);
+        int to = Math.max(start, end);
+        editable.replace(from, to, name);
+        int cursor = Math.min(from + name.length(), editable.length());
+        bodyEdit.setSelection(cursor);
+    }
+
+    private int refCategoryIcon(int category) {
+        switch (SettingItem.clampCategory(category)) {
+            case SettingItem.CATEGORY_LOCATION: return R.drawable.ic_place;
+            case SettingItem.CATEGORY_WORLD: return R.drawable.ic_public;
+            case SettingItem.CATEGORY_MATERIAL: return R.drawable.ic_folder;
+            default: return R.drawable.ic_person;
+        }
+    }
+
+    private int refCategoryBg(int category) {
+        switch (SettingItem.clampCategory(category)) {
+            case SettingItem.CATEGORY_LOCATION: return p.tertiaryContainer;
+            case SettingItem.CATEGORY_WORLD: return p.secondaryContainer;
+            case SettingItem.CATEGORY_MATERIAL: return p.surfaceHigh;
+            default: return p.primaryContainer;
+        }
+    }
+
+    private int refCategoryFg(int category) {
+        switch (SettingItem.clampCategory(category)) {
+            case SettingItem.CATEGORY_LOCATION: return p.onTertiaryContainer;
+            case SettingItem.CATEGORY_WORLD: return p.onSecondaryContainer;
+            case SettingItem.CATEGORY_MATERIAL: return p.onSurfaceVariant;
+            default: return p.onPrimaryContainer;
+        }
+    }
+
+    private void renameChapter() {
+        host.showInput("重命名章节", "章节标题",
+                chapter.title == null ? "" : chapter.title, "保存", value -> {
+                    chapter.title = value;
+                    String display = chapter.displayTitle();
+                    if (smallTitle != null) {
+                        smallTitle.setText(display);
+                        smallTitle.setContentDescription("章节标题：" + display + "，点击重命名");
+                    }
+                    if (sidebarCurrentTitle != null) sidebarCurrentTitle.setText(display);
+                    dirty = true;
+                    saveNow(true);
+                });
+    }
+
     private void showEditorActions() {
-        host.showActions(chapter.displayTitle(),
-                new String[]{"重命名章节", "查找与替换", "保存版本快照", "阅读预览",
-                        "复制本章正文", "分享本章", "导出本章 TXT", "删除本章"},
-                new int[]{R.drawable.ic_edit, R.drawable.ic_search, R.drawable.ic_history,
-                        R.drawable.ic_preview, R.drawable.ic_copy, R.drawable.ic_export,
-                        R.drawable.ic_save, R.drawable.ic_delete},
-                7, index -> {
-                    if (index == 0) {
-                        host.showInput("重命名章节", "章节标题", chapter.displayTitle(), "保存",
-                                value -> {
-                                    if (titleEdit != null) {
-                                        titleEdit.setText(value);
-                                        titleEdit.setSelection(titleEdit.getText().length());
-                                    } else {
-                                        chapter.title = value;
-                                        dirty = true;
-                                        saveNow(true);
-                                    }
-                                });
-                    } else if (index == 1) {
+        List<String> labels = new ArrayList<>();
+        List<Integer> iconList = new ArrayList<>();
+        if (!autoSave) {
+            labels.add("立即保存");
+            iconList.add(R.drawable.ic_save);
+        }
+        labels.add("重命名章节");
+        iconList.add(R.drawable.ic_edit);
+        labels.add("查找与替换");
+        iconList.add(R.drawable.ic_search);
+        labels.add("保存版本快照");
+        iconList.add(R.drawable.ic_history);
+        labels.add("阅读预览");
+        iconList.add(R.drawable.ic_preview);
+        labels.add("复制本章正文");
+        iconList.add(R.drawable.ic_copy);
+        labels.add("分享本章");
+        iconList.add(R.drawable.ic_export);
+        labels.add("导出本章 TXT");
+        iconList.add(R.drawable.ic_save);
+        labels.add("删除本章");
+        iconList.add(R.drawable.ic_delete);
+
+        String[] labelArr = labels.toArray(new String[0]);
+        int[] iconArr = new int[iconList.size()];
+        for (int i = 0; i < iconArr.length; i++) iconArr[i] = iconList.get(i);
+        final int base = autoSave ? 0 : 1;
+
+        host.showActions(chapter.displayTitle(), labelArr, iconArr,
+                labelArr.length - 1, index -> {
+                    if (!autoSave && index == 0) {
+                        saveNow(true);
+                    } else if (index - base == 0) {
+                        renameChapter();
+                    } else if (index - base == 1) {
                         showFindReplaceSheet();
-                    } else if (index == 2) {
+                    } else if (index - base == 2) {
                         saveVersionSnapshot();
-                    } else if (index == 3) {
+                    } else if (index - base == 3) {
                         showReadingPreview();
-                    } else if (index == 4) {
+                    } else if (index - base == 4) {
                         copyChapterText();
-                    } else if (index == 5) {
+                    } else if (index - base == 5) {
                         shareChapterText();
-                    } else if (index == 6) {
+                    } else if (index - base == 6) {
                         try {
                             saveNow(false);
                             String path = store.exportChapter(book, chapter);
@@ -1133,7 +1401,7 @@ public class EditorScreen {
                         } catch (Exception e) {
                             host.snack("导出失败：" + e.getMessage());
                         }
-                    } else if (index == 7) {
+                    } else if (index - base == 7) {
                         host.showConfirm("删除「" + chapter.displayTitle() + "」？",
                                 "这一章的正文将被永久删除，无法恢复。", "删除", true, () -> {
                                     handler.removeCallbacks(saveRunnable);
@@ -1357,49 +1625,44 @@ public class EditorScreen {
         sizeRow.addView(sizeValue);
         controls.addView(sizeRow, srlp);
 
-        SeekBar sizeSeek = styledSeekBar();
-        sizeSeek.setMax(Store.MAX_FONT_SIZE - Store.MIN_FONT_SIZE);
-        sizeSeek.setProgress(Math.max(0, Math.min(Store.MAX_FONT_SIZE - Store.MIN_FONT_SIZE,
-                fontSize - Store.MIN_FONT_SIZE)));
-        sizeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                fontSize = Store.MIN_FONT_SIZE + progress;
-                sizeValue.setText(fontSize + " sp");
-                store.setFontSize(fontSize);
-                applyTextFormatting();
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        SliderView sizeSlider = new SliderView(host, p, Store.MIN_FONT_SIZE, Store.MAX_FONT_SIZE, 1, fontSize);
+        sizeSlider.setOnValueChangeListener((value, fromUser) -> {
+            fontSize = value;
+            sizeValue.setText(fontSize + " sp");
+            sizeSlider.setContentDescription("字号 " + value + " sp");
+            store.setFontSize(fontSize);
+            applyTextFormatting();
         });
-        controls.addView(sizeSeek, Ui.matchWrap());
+        sizeSlider.setContentDescription("字号 " + fontSize + " sp");
+        LinearLayout.LayoutParams sslp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 48));
+        controls.addView(sizeSlider, sslp);
+        controls.addView(scaleLabels(Store.MIN_FONT_SIZE + " sp", Store.MAX_FONT_SIZE + " sp"), Ui.matchWrap());
 
         LinearLayout spacingRow = Ui.row(host);
         LinearLayout.LayoutParams splp = Ui.matchWrap();
         splp.topMargin = Ui.dp(host, 8);
         spacingRow.addView(Ui.text(host, "行高", 14, p.onSurface, 600),
                 Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final String[] spacingText = {String.format(Locale.CHINA, "%.1f", lineSpacing)};
-        TextView spacingValue = Ui.text(host, spacingText[0], 13, p.primary, 700);
+        final int[] tenths = {Math.max(15, Math.min(19, Math.round(lineSpacing * 10f)))};
+        TextView spacingValue = Ui.text(host, formatTenths(tenths[0]), 13, p.primary, 700);
         spacingRow.addView(spacingValue);
         controls.addView(spacingRow, splp);
 
-        SeekBar spacingSeek = styledSeekBar();
-        spacingSeek.setMax(4);
-        int spacingProgress = Math.max(0, Math.min(4,
-                Math.round((lineSpacing - Store.MIN_LINE_SPACING) / 0.1f)));
-        spacingSeek.setProgress(spacingProgress);
-        spacingSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                lineSpacing = Store.MIN_LINE_SPACING + progress * 0.1f;
-                spacingText[0] = String.format(Locale.CHINA, "%.1f", lineSpacing);
-                spacingValue.setText(spacingText[0]);
-                store.setLineSpacing(lineSpacing);
-                applyTextFormatting();
-            }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        SliderView lineSlider = new SliderView(host, p, 15, 19, 1, tenths[0]);
+        lineSlider.setOnValueChangeListener((value, fromUser) -> {
+            tenths[0] = value;
+            lineSpacing = value / 10f;
+            spacingValue.setText(formatTenths(value));
+            lineSlider.setContentDescription("行高 " + formatTenths(value));
+            store.setLineSpacing(lineSpacing);
+            applyTextFormatting();
         });
-        controls.addView(spacingSeek, Ui.matchWrap());
+        lineSlider.setContentDescription("行高 " + formatTenths(tenths[0]));
+        LinearLayout.LayoutParams lslp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 48));
+        controls.addView(lineSlider, lslp);
+        controls.addView(scaleLabels("1.5", "1.9"), Ui.matchWrap());
 
         TextView paragraphLabel = Widgets.sectionLabel(host, p, "段距");
         LinearLayout.LayoutParams plp = Ui.matchWrap();
@@ -1459,6 +1722,7 @@ public class EditorScreen {
 
         ScrollView scroll = new ScrollView(host);
         scroll.setFillViewport(false);
+        scroll.setVerticalScrollBarEnabled(false);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.addView(controls, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1663,14 +1927,16 @@ public class EditorScreen {
         dialog.show();
     }
 
-    private SeekBar styledSeekBar() {
-        SeekBar sb = new SeekBar(host);
-        sb.setProgressTintList(ColorStateList.valueOf(p.primary));
-        sb.setProgressBackgroundTintList(ColorStateList.valueOf(p.surfaceHighest));
-        sb.setThumbTintList(ColorStateList.valueOf(p.primary));
-        // Horizontal padding keeps the thumb fully visible at min / max values.
-        sb.setPadding(Ui.dp(host, 12), Ui.dp(host, 6), Ui.dp(host, 12), Ui.dp(host, 6));
-        return sb;
+    private static String formatTenths(int value) {
+        return (value / 10) + "." + (value % 10);
+    }
+
+    private View scaleLabels(String minLabel, String maxLabel) {
+        LinearLayout row = Ui.row(host);
+        row.addView(Ui.text(host, minLabel, 11, p.onSurfaceVariant, 500));
+        row.addView(Ui.spacer(host));
+        row.addView(Ui.text(host, maxLabel, 11, p.onSurfaceVariant, 500));
+        return row;
     }
 
     private void applyPaperColors() {
@@ -1683,21 +1949,19 @@ public class EditorScreen {
         if (editorScroll != null) editorScroll.setBackgroundColor(editorBg);
         if (editorContainer != null) editorContainer.setBackgroundColor(editorBg);
         if (bottomBar != null) bottomBar.setBackgroundColor(editorBar);
+        if (goalRow != null) goalRow.setBackgroundColor(editorBar);
         if (bottomDivider != null) bottomDivider.setBackgroundColor(Theme.alpha(editorOutline, 0.7f));
         if (goalProgress != null) {
             goalProgress.setColors(Theme.alpha(editorOutline, 0.85f), editorAccent);
-        }
-
-        if (titleEdit != null) {
-            titleEdit.setTextColor(editorText);
-            titleEdit.setHintTextColor(editorHint);
         }
         if (bodyEdit != null) {
             bodyEdit.setTextColor(editorText);
             bodyEdit.setHintTextColor(editorHint);
         }
         if (smallTitle != null) smallTitle.setTextColor(editorText);
-        if (statusText != null) statusText.setTextColor(editorMuted);
+        if (statusText != null && !saveFailed) statusText.setTextColor(editorMuted);
+        if (goalText != null) goalText.setTextColor(
+                currentToday >= Math.max(1, store.getDailyGoal()) ? editorAccent : editorMuted);
         if (wordCountText != null) wordCountText.setTextColor(editorAccent);
         if (readingTimeText != null) readingTimeText.setTextColor(editorMuted);
         if (focusCount != null) {
@@ -1705,12 +1969,20 @@ public class EditorScreen {
             focusCount.setBackground(Ui.rounded(editorSurface, Ui.dp(host, 999)));
         }
         if (focusExit != null) {
-            focusExit.setColorFilter(editorText);
-            focusExit.setBackground(Ui.selectable(editorSurface, Ui.dp(host, 999),
+            focusExit.setBackground(Ui.selectable(editorSurface, Ui.dp(host, Ui.RADIUS_BUTTON),
+                    Theme.alpha(editorText, 0.12f)));
+            View iconChild = focusExit.getChildAt(0);
+            if (iconChild instanceof ImageView) ((ImageView) iconChild).setColorFilter(editorText);
+            View labelChild = focusExit.getChildAt(1);
+            if (labelChild instanceof TextView) ((TextView) labelChild).setTextColor(editorText);
+        }
+        if (refButton != null) {
+            refButton.setTextColor(editorText);
+            refButton.setBackground(Ui.selectable(editorSurface, Ui.dp(host, Ui.RADIUS_BUTTON),
                     Theme.alpha(editorText, 0.10f)));
         }
         if (formatButton != null) {
-            formatButton.setBackground(Ui.selectable(editorSurface, Ui.dp(host, 999),
+            formatButton.setBackground(Ui.selectable(editorSurface, Ui.dp(host, Ui.RADIUS_BUTTON),
                     Theme.alpha(editorText, 0.10f)));
         }
         if (formatLabel != null) formatLabel.setTextColor(editorAccent);

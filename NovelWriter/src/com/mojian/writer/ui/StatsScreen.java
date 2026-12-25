@@ -197,8 +197,10 @@ public class StatsScreen {
 
         TextView adjust = Ui.text(host, "调整目标", 12, p.onPrimaryContainer, 700);
         adjust.setSingleLine(true);
-        adjust.setPadding(Ui.dp(host, 10), Ui.dp(host, 5), Ui.dp(host, 10), Ui.dp(host, 5));
-        adjust.setBackground(Ui.selectable(Color.TRANSPARENT, Ui.dp(host, 999),
+        adjust.setPadding(Ui.dp(host, 10), 0, Ui.dp(host, 10), 0);
+        adjust.setGravity(Gravity.CENTER);
+        adjust.setMinimumHeight(Ui.dp(host, 40));
+        adjust.setBackground(Ui.selectable(Color.TRANSPARENT, Ui.dp(host, Ui.RADIUS_BUTTON),
                 Theme.alpha(p.onPrimaryContainer, 0.12f)));
         adjust.setClickable(true);
         adjust.setOnClickListener(v -> host.showTab(MainActivity.TAB_SETTINGS));
@@ -265,7 +267,7 @@ public class StatsScreen {
         boolean compact = Ui.screenWidthDp(host) < 360;
         LinearLayout card = Ui.column(host);
         card.setBackground(Ui.roundedStroke(p.surfaceLow,
-                Theme.alpha(p.outlineVariant, 0.55f), Ui.dp(host, 1), Ui.dp(host, 20)));
+                Theme.alpha(p.outlineVariant, 0.35f), Ui.dp(host, 1), Ui.dp(host, 20)));
         card.setPadding(Ui.dp(host, compact ? 10 : 13), Ui.dp(host, 13),
                 Ui.dp(host, compact ? 10 : 13), Ui.dp(host, 13));
         card.setClipToOutline(true);
