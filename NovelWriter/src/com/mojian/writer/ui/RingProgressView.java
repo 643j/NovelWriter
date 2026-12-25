@@ -54,7 +54,7 @@ public class RingProgressView extends View {
      */
     public void setDataAnimated(float progress, int percent, String labelText, long startDelayMs) {
         float target = Math.max(0f, Math.min(1f, progress));
-        if (Motion.reduced(getContext()) || target <= 0f) {
+        if (Motion.reduced(getContext(), Motion.FEATURE_LIST_DATA) || target <= 0f) {
             setData(target, percent + "%", labelText);
             return;
         }

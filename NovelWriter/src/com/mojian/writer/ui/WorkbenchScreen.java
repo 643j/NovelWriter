@@ -67,7 +67,7 @@ public class WorkbenchScreen {
 
     public View build() {
         FrameLayout root = new FrameLayout(host);
-        root.setBackgroundColor(p.background);
+        root.setBackground(Ui.screenBackground(host, p));
         if (book == null) {
             TextView missing = Ui.text(host, "作品不存在", 16, p.onSurfaceVariant, 500);
             missing.setGravity(Gravity.CENTER);
@@ -106,6 +106,7 @@ public class WorkbenchScreen {
 
         root.addView(page);
         populateContent();
+        Motion.staggerEntrance(contentColumn);
         return root;
     }
 
@@ -113,7 +114,7 @@ public class WorkbenchScreen {
         LinearLayout bar = Ui.row(host);
         bar.setPadding(Ui.dp(host, 8), Ui.dp(host, 8),
                 Ui.dp(host, twoPane ? 24 : 12), Ui.dp(host, 6));
-        bar.setBackgroundColor(p.background);
+        bar.setBackgroundColor(Color.TRANSPARENT);
 
         ImageView back = Widgets.iconButton(host, R.drawable.ic_arrow_back, p.onSurface,
                 p.ripple, "返回");
@@ -139,7 +140,7 @@ public class WorkbenchScreen {
         LinearLayout wrap = Ui.row(host);
         int hPad = Ui.dp(host, twoPane ? 32 : 20);
         wrap.setPadding(hPad, Ui.dp(host, 2), hPad, Ui.dp(host, 8));
-        wrap.setBackgroundColor(p.background);
+        wrap.setBackgroundColor(Color.TRANSPARENT);
 
         SegmentedView seg = new SegmentedView(host, p, TAB_LABELS, tab, index -> {
             if (index == TAB_WRITE) {
@@ -178,7 +179,7 @@ public class WorkbenchScreen {
     private void buildOutlineContent(LinearLayout content) {
         LinearLayout header = Ui.row(host);
         header.setMinimumHeight(Ui.dp(host, book.outline.isEmpty() ? 0 : 48));
-        header.addView(Ui.serif(host, "大纲看板", 20, p.onSurface, 700));
+        header.addView(Ui.sectionHeader(host, p, "大纲看板"));
         if (!book.outline.isEmpty()) {
             TextView count = Widgets.chip(host, book.outline.size() + " 个场景",
                     p.surfaceHigh, p.onSurfaceVariant);
@@ -377,11 +378,14 @@ public class WorkbenchScreen {
     private View buildSceneCard(final OutlineScene scene, boolean compact) {
         LinearLayout card = Ui.column(host);
         card.setPadding(Ui.dp(host, 12), Ui.dp(host, 11), Ui.dp(host, 12), Ui.dp(host, 11));
-        card.setBackground(Ui.ripple(Ui.roundedStroke(p.surfaceLow,
-                Theme.alpha(p.outlineVariant, 0.35f), Ui.dp(host, 1), Ui.dp(host, Ui.RADIUS_CARD_SMALL)), p.ripple));
+        card.setBackground(Ui.ripple(Ui.cardFillStroke(p,
+                Theme.alpha(p.outlineVariant, 0.46f), Ui.dp(host, 1),
+                Ui.dp(host, Ui.RADIUS_CARD_SMALL)), p.ripple));
+        card.setElevation(Ui.dp(host, 1.5f));
         card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);
+        Motion.pressScale(card, 0.988f);
         card.setOnClickListener(v -> showSceneEditor(scene, scene.status));
 
         TextView title = Ui.serif(host, scene.displayTitle(), 14, p.onSurface, 700);
@@ -576,7 +580,7 @@ public class WorkbenchScreen {
 
     private void buildSettingsContent(LinearLayout content) {
         LinearLayout header = Ui.row(host);
-        header.addView(Ui.serif(host, "设定与素材", 20, p.onSurface, 700));
+        header.addView(Ui.sectionHeader(host, p, "设定与素材"));
         settingCountChip = Widgets.chip(host, book.settingItems.size() + " 条",
                 p.surfaceHigh, p.onSurfaceVariant);
         LinearLayout.LayoutParams clp = Ui.wrapWrap();
@@ -678,11 +682,14 @@ public class WorkbenchScreen {
         LinearLayout card = Ui.row(host);
         card.setGravity(Gravity.TOP);
         card.setPadding(Ui.dp(host, 13), Ui.dp(host, 12), Ui.dp(host, 12), Ui.dp(host, 12));
-        card.setBackground(Ui.ripple(Ui.roundedStroke(p.surfaceLow,
-                Theme.alpha(p.outlineVariant, 0.35f), Ui.dp(host, 1), Ui.dp(host, Ui.RADIUS_CARD_SMALL)), p.ripple));
+        card.setBackground(Ui.ripple(Ui.cardFillStroke(p,
+                Theme.alpha(p.outlineVariant, 0.46f), Ui.dp(host, 1),
+                Ui.dp(host, Ui.RADIUS_CARD_SMALL)), p.ripple));
+        card.setElevation(Ui.dp(host, 1.5f));
         card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);
+        Motion.pressScale(card, 0.988f);
         card.setOnClickListener(v -> showSettingEditor(item, item.category));
 
         FrameLayout badge = new FrameLayout(host);
@@ -833,7 +840,7 @@ public class WorkbenchScreen {
 
     private void buildStatsVersionsContent(LinearLayout content) {
         LinearLayout header = Ui.row(host);
-        header.addView(Ui.serif(host, "统计与版本", 20, p.onSurface, 700));
+        header.addView(Ui.sectionHeader(host, p, "统计与版本"));
         header.addView(Ui.spacer(host));
         header.addView(Widgets.bookStatusChip(host, p, book.status));
         content.addView(header, Ui.matchWrap());
@@ -1147,6 +1154,7 @@ public class WorkbenchScreen {
                 Theme.alpha(p.onPrimaryContainer, 0.16f)));
         pill.setClickable(true);
         pill.setFocusable(true);
+        Motion.pressScale(pill, 0.95f);
         ImageView icon = Widgets.icon(host, iconRes, p.onPrimaryContainer, 15);
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
                 Ui.dp(host, 15), Ui.dp(host, 15));
@@ -1162,6 +1170,7 @@ public class WorkbenchScreen {
         tv.setBackground(Ui.selectable(Color.TRANSPARENT, Ui.dp(host, Ui.RADIUS_BUTTON), p.ripple));
         tv.setClickable(true);
         tv.setFocusable(true);
+        Motion.pressScale(tv, 0.96f);
         return tv;
     }
 

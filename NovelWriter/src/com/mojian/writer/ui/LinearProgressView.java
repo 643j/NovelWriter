@@ -33,7 +33,7 @@ public class LinearProgressView extends View {
     /** Grows the bar from empty to the target with a short start delay. */
     public void setProgressAnimated(float target, long startDelayMs) {
         float clamped = Math.max(0f, Math.min(1f, target));
-        if (Motion.reduced(getContext()) || clamped <= 0f) {
+        if (Motion.reduced(getContext(), Motion.FEATURE_LIST_DATA) || clamped <= 0f) {
             setProgress(clamped);
             return;
         }

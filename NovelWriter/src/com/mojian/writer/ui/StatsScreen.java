@@ -33,7 +33,7 @@ public class StatsScreen {
 
     public View build() {
         FrameLayout root = new FrameLayout(host);
-        root.setBackgroundColor(p.background);
+        root.setBackground(Ui.screenBackground(host, p));
 
         LinearLayout page = Ui.column(host);
         page.setLayoutParams(new FrameLayout.LayoutParams(
@@ -114,7 +114,7 @@ public class StatsScreen {
         LinearLayout bar = Ui.row(host);
         bar.setPadding(Ui.dp(host, twoPane ? 32 : 20), Ui.dp(host, 14),
                 Ui.dp(host, twoPane ? 32 : 20), Ui.dp(host, 8));
-        bar.setBackgroundColor(p.background);
+        bar.setBackgroundColor(Color.TRANSPARENT);
 
         LinearLayout titles = Ui.column(host);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
@@ -138,7 +138,13 @@ public class StatsScreen {
         float progress = Math.min(1f, (float) today / goal);
         int percent = Math.round(progress * 100f);
 
-        LinearLayout card = Widgets.tonalCard(host, p, p.primaryContainer, 28, 20);
+        LinearLayout card = Ui.column(host);
+        card.setBackground(Ui.gradientStroke(p.primaryContainer,
+                Theme.blend(p.primaryContainer, p.background, p.dark ? 0.22f : 0.30f),
+                Theme.alpha(p.onPrimaryContainer, 0.12f), Ui.dp(host, 1), Ui.dp(host, 28)));
+        card.setPadding(Ui.dp(host, 20), Ui.dp(host, 20), Ui.dp(host, 20), Ui.dp(host, 20));
+        card.setElevation(Ui.dp(host, 2.5f));
+        card.setClipToOutline(true);
         LinearLayout row = Ui.row(host);
         row.setGravity(Gravity.CENTER_VERTICAL);
 
@@ -203,6 +209,7 @@ public class StatsScreen {
         adjust.setBackground(Ui.selectable(Theme.alpha(p.onPrimaryContainer, 0.10f),
                 Ui.dp(host, Ui.RADIUS_BUTTON), Theme.alpha(p.onPrimaryContainer, 0.16f)));
         adjust.setClickable(true);
+        Motion.pressScale(adjust, 0.96f);
         adjust.setOnClickListener(v -> host.showTab(MainActivity.TAB_SETTINGS));
 
         if (twoPane) {
@@ -277,14 +284,17 @@ public class StatsScreen {
         // number so long values like "2,211 字" never wrap or clip.
         boolean compact = Ui.screenWidthDp(host) < 360;
         LinearLayout card = Ui.column(host);
-        card.setBackground(Ui.roundedStroke(p.surfaceLow,
-                Theme.alpha(p.outlineVariant, 0.35f), Ui.dp(host, 1), Ui.dp(host, 20)));
+        card.setBackground(Ui.cardFillStroke(p,
+                Theme.alpha(p.outlineVariant, 0.46f), Ui.dp(host, 1), Ui.dp(host, 20)));
+        card.setElevation(Ui.dp(host, 1.5f));
         card.setPadding(Ui.dp(host, compact ? 10 : 13), Ui.dp(host, 13),
                 Ui.dp(host, compact ? 10 : 13), Ui.dp(host, 13));
         card.setClipToOutline(true);
 
         FrameLayout circle = new FrameLayout(host);
-        circle.setBackground(Ui.rounded(iconBg, Ui.dp(host, 999)));
+        circle.setBackground(Ui.gradient(Theme.blend(iconBg,
+                p.dark ? p.surfaceLow : android.graphics.Color.WHITE, p.dark ? 0.16f : 0.18f),
+                iconBg, Ui.dp(host, 999)));
         circle.addView(Widgets.icon(host, iconRes, iconTint, 16),
                 new FrameLayout.LayoutParams(Ui.dp(host, 16), Ui.dp(host, 16), Gravity.CENTER));
         card.addView(circle, new LinearLayout.LayoutParams(Ui.dp(host, 30), Ui.dp(host, 30)));

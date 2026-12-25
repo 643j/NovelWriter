@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     private static final String STATE_BOOK = "book";
     private static final String STATE_CHAPTER = "chapter";
     private static final String STATE_WORKBENCH_TAB = "workbench_tab";
+    private static final String STATE_SETTINGS_PAGE = "settings_page";
     private static final String STATE_BOOK_ORIGIN_TAB = "book_origin_tab";
     private static final String STATE_EDITOR_FROM_WORKBENCH = "editor_from_workbench";
     private static final int REQ_IMPORT_BACKUP = 4401;
@@ -96,6 +97,7 @@ public class MainActivity extends Activity {
     private String currentBookId;
     private String currentChapterId;
     private int currentWorkbenchTab = WorkbenchScreen.TAB_OUTLINE;
+    private int settingsPage = SettingsScreen.PAGE_ROOT;
     private boolean editorFromWorkbench;
     private int bookOriginTab = TAB_HOME;
 
@@ -115,6 +117,13 @@ public class MainActivity extends Activity {
     private View transitionOverlay;
     private Bitmap transitionBitmap;
 
+    // Full-screen push / pop transition snapshot.
+    private Bitmap pendingNavBitmap;
+    private int pendingNavDirection;
+    private int pendingTabDirection;
+    private View navTransitionOverlay;
+    private Bitmap navTransitionBitmap;
+
     @Override
     protected void attachBaseContext(Context newBase) {
         super.attachBaseContext(Ui.wrapPhonePortraitContext(newBase));
@@ -124,6 +133,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         store = new Store(this);
+        syncMotionPreferences();
         p = Theme.current(this, store.getThemeMode(), store.getColorScheme());
         useRail = Ui.useRail(this);
         twoPane = Ui.twoPane(this);
@@ -135,6 +145,8 @@ public class MainActivity extends Activity {
             currentChapterId = savedInstanceState.getString(STATE_CHAPTER);
             currentWorkbenchTab = savedInstanceState.getInt(STATE_WORKBENCH_TAB,
                     WorkbenchScreen.TAB_OUTLINE);
+            settingsPage = savedInstanceState.getInt(STATE_SETTINGS_PAGE,
+                    SettingsScreen.PAGE_ROOT);
             bookOriginTab = savedInstanceState.getInt(STATE_BOOK_ORIGIN_TAB, TAB_HOME);
             editorFromWorkbench = savedInstanceState.getBoolean(
                     STATE_EDITOR_FROM_WORKBENCH, false);
@@ -184,6 +196,7 @@ public class MainActivity extends Activity {
         outState.putString(STATE_BOOK, currentBookId);
         outState.putString(STATE_CHAPTER, currentChapterId);
         outState.putInt(STATE_WORKBENCH_TAB, currentWorkbenchTab);
+        outState.putInt(STATE_SETTINGS_PAGE, settingsPage);
         outState.putInt(STATE_BOOK_ORIGIN_TAB, bookOriginTab);
         outState.putBoolean(STATE_EDITOR_FROM_WORKBENCH, editorFromWorkbench);
     }
@@ -219,6 +232,7 @@ public class MainActivity extends Activity {
                 "恢复", true, () -> {
                     try {
                         String result = store.importBackup(raw);
+                        syncMotionPreferences();
                         showTab(TAB_HOME);
                         snack("已从备份恢复：" + result);
                     } catch (Exception e) {
@@ -259,6 +273,11 @@ public class MainActivity extends Activity {
         cancelPendingThemeTransition();
         clearThemeOverlay();
         cancelCoverTransition();
+        cancelNavTransition();
+        if (pendingNavBitmap != null) {
+            if (!pendingNavBitmap.isRecycled()) pendingNavBitmap.recycle();
+            pendingNavBitmap = null;
+        }
         super.onDestroy();
     }
 
@@ -276,6 +295,13 @@ public class MainActivity extends Activity {
             closeBook();
             return;
         }
+        if (screen == SCREEN_TABS && currentTab == TAB_SETTINGS
+                && settingsPage != SettingsScreen.PAGE_ROOT) {
+            pendingTabDirection = -1;
+            settingsPage = SettingsScreen.PAGE_ROOT;
+            render();
+            return;
+        }
         if (screen == SCREEN_TABS && currentTab != TAB_HOME) {
             currentTab = TAB_HOME;
             render();
@@ -286,6 +312,9 @@ public class MainActivity extends Activity {
 
     private void render() {
         if (root == null) return;
+        cancelNavTransition();
+        final int tabDirection = pendingTabDirection;
+        pendingTabDirection = 0;
         if (!themeTransitionRendering) {
             cancelPendingThemeTransition();
             clearThemeOverlay();
@@ -313,7 +342,7 @@ public class MainActivity extends Activity {
             root.addView(editorView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             applySystemBars(currentEditor.getEditorBackground(), currentEditor.getEditorLightBackground());
-            Motion.screenEnter(editorView, 1);
+            finishRenderTransition(editorView);
             return;
         }
 
@@ -357,7 +386,6 @@ public class MainActivity extends Activity {
                 arriveSharedCover(bookScreen.sharedCoverView());
             } else {
                 cancelCoverArrival();
-                Motion.screenEnter(content, 1);
             }
         } else if (screen == SCREEN_WORKBENCH) {
             content = new WorkbenchScreen(this, currentBookId, currentWorkbenchTab).build();
@@ -367,7 +395,7 @@ public class MainActivity extends Activity {
                     content = new StatsScreen(this).build();
                     break;
                 case TAB_SETTINGS:
-                    content = new SettingsScreen(this).build();
+                    content = new SettingsScreen(this, settingsPage).build();
                     break;
                 default:
                     content = new HomeScreen(this).build();
@@ -379,13 +407,14 @@ public class MainActivity extends Activity {
                 && !themeTransitionRendering;
         if (tabSwitch) {
             Motion.crossfade(contentHost, previousContent, content,
-                    Integer.compare(currentTab, lastRenderedTab));
+                    tabDirection != 0 ? tabDirection : Integer.compare(currentTab, lastRenderedTab));
         } else {
             contentHost.addView(content, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
         lastRenderedTab = currentTab;
         previousTabScreen = screen == SCREEN_TABS;
+        finishRenderTransition(contentHost);
         if (coverReturnArmed && returnSnapshotBitmap != null) {
             showSnapshotOverlay(returnSnapshotBitmap);
             returnSnapshotBitmap = null;
@@ -393,9 +422,90 @@ public class MainActivity extends Activity {
         applySystemBars(p.background, !p.dark);
     }
 
+    /**
+     * Captures the outgoing screen before a push / pop navigation so the old
+     * view can glide away while the destination settles in.
+     */
+    private void beginNavTransition(int direction) {
+        pendingNavDirection = direction;
+        if (pendingNavBitmap != null) {
+            if (!pendingNavBitmap.isRecycled()) pendingNavBitmap.recycle();
+            pendingNavBitmap = null;
+        }
+        if (Motion.reduced(this, Motion.FEATURE_SCREEN_TRANSITIONS)
+                || themeTransitionRendering) return;
+        pendingNavBitmap = captureScreen();
+    }
+
+    private void finishRenderTransition(View incoming) {
+        final Bitmap snapshot = pendingNavBitmap;
+        final int direction = pendingNavDirection;
+        pendingNavBitmap = null;
+        pendingNavDirection = 0;
+        if (themeTransitionRendering) {
+            if (snapshot != null && !snapshot.isRecycled()) snapshot.recycle();
+            return;
+        }
+        if (snapshot == null && direction == 0) return;
+        if (Motion.reduced(this, Motion.FEATURE_SCREEN_TRANSITIONS)) {
+            if (snapshot != null && !snapshot.isRecycled()) snapshot.recycle();
+            return;
+        }
+        int dir = direction != 0 ? direction : 1;
+        if (incoming != null) {
+            if (snapshot != null) {
+                Motion.screenSlide(incoming, dir, 320L);
+            } else {
+                Motion.screenEnter(incoming, dir);
+            }
+        }
+        if (snapshot == null || root == null) return;
+
+        ImageView overlay = new ImageView(this);
+        overlay.setImageBitmap(snapshot);
+        overlay.setScaleType(ImageView.ScaleType.FIT_XY);
+        overlay.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(overlay);
+        navTransitionOverlay = overlay;
+        navTransitionBitmap = snapshot;
+
+        int width = root.getWidth() > 0 ? root.getWidth() : Ui.screenWidthPx(this);
+        float exitX = (dir > 0 ? -1f : 1f) * Math.min(width * 0.20f, Ui.dp(this, 76));
+        overlay.animate()
+                .translationX(exitX)
+                .alpha(0f)
+                .setDuration(250L)
+                .setInterpolator(Motion.EMPHASIZED_ACCELERATE)
+                .withEndAction(() -> {
+                    if (overlay.getParent() == root) root.removeView(overlay);
+                    if (navTransitionOverlay == overlay) {
+                        navTransitionOverlay = null;
+                        navTransitionBitmap = null;
+                    }
+                    if (!snapshot.isRecycled()) snapshot.recycle();
+                })
+                .start();
+    }
+
+    private void cancelNavTransition() {
+        if (navTransitionOverlay != null) {
+            navTransitionOverlay.animate().cancel();
+            if (navTransitionOverlay.getParent() instanceof ViewGroup) {
+                ((ViewGroup) navTransitionOverlay.getParent()).removeView(navTransitionOverlay);
+            }
+            navTransitionOverlay = null;
+        }
+        if (navTransitionBitmap != null) {
+            if (!navTransitionBitmap.isRecycled()) navTransitionBitmap.recycle();
+            navTransitionBitmap = null;
+        }
+    }
+
     private View buildRail() {
         LinearLayout rail = Ui.column(this);
         rail.setBackgroundColor(p.surfaceLow);
+        rail.setElevation(Ui.dp(this, 1f));
         rail.setGravity(Gravity.CENTER_HORIZONTAL);
         rail.setPadding(Ui.dp(this, 8), Ui.dp(this, 16), Ui.dp(this, 8), Ui.dp(this, 12));
 
@@ -424,11 +534,18 @@ public class MainActivity extends Activity {
         item.setBackground(Ui.selectable(Color.TRANSPARENT, Ui.dp(this, 16), p.ripple));
         item.setClickable(true);
         item.setFocusable(true);
+        Motion.pressScale(item, 0.94f);
         item.setOnClickListener(v -> showTab(tab));
 
         FrameLayout indicator = new FrameLayout(this);
-        indicator.setBackground(Ui.rounded(selected ? p.primaryContainer : Color.TRANSPARENT,
-                Ui.dp(this, 16)));
+        if (selected) {
+            indicator.setBackground(Ui.gradient(p.primaryContainer,
+                    Theme.blend(p.primaryContainer, p.primary, p.dark ? 0.14f : 0.10f),
+                    Ui.dp(this, 16)));
+            Motion.selectedPillIn(indicator);
+        } else {
+            indicator.setBackground(Ui.rounded(Color.TRANSPARENT, Ui.dp(this, 16)));
+        }
         ImageView icon = new ImageView(this);
         icon.setImageResource(iconRes);
         icon.setColorFilter(selected ? p.onPrimaryContainer : p.onSurfaceVariant);
@@ -453,9 +570,10 @@ public class MainActivity extends Activity {
     private View buildBottomNav() {
         LinearLayout wrap = Ui.column(this);
         wrap.setBackgroundColor(p.surfaceLow);
+        wrap.setElevation(Ui.dp(this, 8f));
 
         View divider = new View(this);
-        divider.setBackgroundColor(Theme.alpha(p.outlineVariant, 0.55f));
+        divider.setBackgroundColor(Theme.alpha(p.outlineVariant, 0.45f));
         wrap.addView(divider, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Ui.dp(this, 1))));
 
@@ -479,11 +597,18 @@ public class MainActivity extends Activity {
         item.setBackground(Ui.selectable(Color.TRANSPARENT, Ui.dp(this, 20), p.ripple));
         item.setClickable(true);
         item.setFocusable(true);
+        Motion.pressScale(item, 0.96f);
         item.setOnClickListener(v -> showTab(tab));
 
         FrameLayout indicator = new FrameLayout(this);
-        indicator.setBackground(Ui.rounded(selected ? p.primaryContainer : Color.TRANSPARENT,
-                Ui.dp(this, 16)));
+        if (selected) {
+            indicator.setBackground(Ui.gradient(p.primaryContainer,
+                    Theme.blend(p.primaryContainer, p.primary, p.dark ? 0.14f : 0.10f),
+                    Ui.dp(this, 16)));
+            Motion.selectedPillIn(indicator);
+        } else {
+            indicator.setBackground(Ui.rounded(Color.TRANSPARENT, Ui.dp(this, 16)));
+        }
         ImageView icon = new ImageView(this);
         icon.setImageResource(iconRes);
         icon.setColorFilter(selected ? p.onPrimaryContainer : p.onSurfaceVariant);
@@ -508,6 +633,15 @@ public class MainActivity extends Activity {
 
     public Theme.Palette palette() {
         return p;
+    }
+
+    /** Applies the persisted master + per-category motion switches. */
+    private void syncMotionPreferences() {
+        Motion.setAnimationsEnabled(store.isAnimationsEnabled());
+        int count = Math.min(Motion.FEATURE_COUNT, store.getMotionFeatureCount());
+        for (int i = 0; i < count; i++) {
+            Motion.setFeatureEnabled(i, store.isMotionFeatureEnabled(i));
+        }
     }
 
     public String versionName() {
@@ -649,6 +783,14 @@ public class MainActivity extends Activity {
      */
     public void openBook(String bookId, View coverSource) {
         if (store.findBook(bookId) == null) return;
+        boolean returning = screen == SCREEN_EDITOR || screen == SCREEN_WORKBENCH;
+        boolean coverFlight = coverSource != null
+                && !Motion.reduced(this, Motion.FEATURE_COVER_FLIGHT);
+        if (returning) {
+            beginNavTransition(-1);
+        } else if (!coverFlight) {
+            beginNavTransition(1);
+        }
         if (currentEditor != null) {
             currentEditor.saveNow();
             currentEditor = null;
@@ -664,7 +806,7 @@ public class MainActivity extends Activity {
 
     private void prepareCoverFlight(String bookId, View coverSource) {
         cancelCoverArrival();
-        if (coverSource == null || Motion.reduced(this)) return;
+        if (coverSource == null || Motion.reduced(this, Motion.FEATURE_COVER_FLIGHT)) return;
         Bitmap bitmap = captureView(coverSource);
         Rect bounds = viewBoundsInRoot(coverSource);
         if (bitmap == null || bounds == null) {
@@ -691,6 +833,7 @@ public class MainActivity extends Activity {
         Book b = store.findBook(bookId);
         Chapter c = b == null ? null : b.findChapter(chapterId);
         if (c == null) return;
+        beginNavTransition(1);
         if (currentEditor != null) {
             currentEditor.saveNow();
             currentEditor = null;
@@ -709,6 +852,7 @@ public class MainActivity extends Activity {
 
     /** Leaves the editor and returns to the book workbench it was opened from. */
     public void closeEditorToWorkbench() {
+        beginNavTransition(-1);
         if (currentEditor != null) {
             currentEditor.saveNow();
             currentEditor = null;
@@ -722,6 +866,13 @@ public class MainActivity extends Activity {
     /** Opens the per-book workbench at 大纲 / 设定 / 统计·版本. */
     public void openWorkbench(String bookId, int tab) {
         if (store.findBook(bookId) == null) return;
+        int nextTab = tab == WorkbenchScreen.TAB_SETTINGS
+                || tab == WorkbenchScreen.TAB_STATS ? tab : WorkbenchScreen.TAB_OUTLINE;
+        int direction = 1;
+        if (screen == SCREEN_WORKBENCH) {
+            direction = nextTab >= currentWorkbenchTab ? 1 : -1;
+        }
+        beginNavTransition(direction);
         if (currentEditor != null) {
             currentEditor.saveNow();
             currentEditor = null;
@@ -729,22 +880,42 @@ public class MainActivity extends Activity {
         screen = SCREEN_WORKBENCH;
         currentBookId = bookId;
         currentChapterId = null;
-        currentWorkbenchTab = tab == WorkbenchScreen.TAB_SETTINGS
-                || tab == WorkbenchScreen.TAB_STATS ? tab : WorkbenchScreen.TAB_OUTLINE;
+        currentWorkbenchTab = nextTab;
         editorFromWorkbench = false;
         render();
     }
 
     public void showTab(int tab) {
+        if (screen != SCREEN_TABS) beginNavTransition(-1);
+        pendingTabDirection = 0;
         if (currentEditor != null) {
             currentEditor.saveNow();
             currentEditor = null;
         }
         screen = SCREEN_TABS;
         currentTab = tab;
+        settingsPage = SettingsScreen.PAGE_ROOT;
         currentBookId = null;
         currentChapterId = null;
         editorFromWorkbench = false;
+        render();
+    }
+
+    /** Opens one of the focused settings detail pages while keeping the Settings tab. */
+    public void openSettingsPage(int page) {
+        pendingTabDirection = 1;
+        settingsPage = page;
+        render();
+    }
+
+    /** Returns from a settings detail page, or back to the shelf from the root. */
+    public void closeSettingsPage() {
+        if (settingsPage == SettingsScreen.PAGE_ROOT) {
+            showTab(TAB_HOME);
+            return;
+        }
+        pendingTabDirection = -1;
+        settingsPage = SettingsScreen.PAGE_ROOT;
         render();
     }
 
@@ -755,6 +926,7 @@ public class MainActivity extends Activity {
             currentEditor = null;
         }
         prepareCoverReturn();
+        if (!coverReturnArmed) beginNavTransition(-1);
         screen = SCREEN_TABS;
         currentTab = bookOriginTab;
         currentBookId = null;
@@ -770,7 +942,7 @@ public class MainActivity extends Activity {
      */
     private void prepareCoverReturn() {
         cancelCoverReturn();
-        if (screen != SCREEN_BOOK || Motion.reduced(this)) return;
+        if (screen != SCREEN_BOOK || Motion.reduced(this, Motion.FEATURE_COVER_FLIGHT)) return;
         View cover = findSharedCoverIn(root);
         if (cover == null) return;
         Bitmap coverBitmap = captureView(cover);
@@ -873,6 +1045,19 @@ public class MainActivity extends Activity {
         // selection pill glide without needlessly rebuilding the screen.
         if (next.dark == p.dark && next.scheme == p.scheme) return;
 
+        if (Motion.reduced(this, Motion.FEATURE_THEME_TRANSITIONS)) {
+            cancelPendingThemeTransition();
+            // Theme transitions are off: rebuild immediately without also
+            // letting the content-tab crossfade animate the palette swap.
+            themeTransitionRendering = true;
+            try {
+                render();
+            } finally {
+                themeTransitionRendering = false;
+            }
+            return;
+        }
+
         cancelPendingThemeTransition();
         final int token = themeTransitionToken;
         pendingThemeTransition = () -> {
@@ -884,6 +1069,15 @@ public class MainActivity extends Activity {
     }
 
     private void performThemeTransition() {
+        if (Motion.reduced(this, Motion.FEATURE_THEME_TRANSITIONS)) {
+            themeTransitionRendering = true;
+            try {
+                render();
+            } finally {
+                themeTransitionRendering = false;
+            }
+            return;
+        }
         clearThemeOverlay();
         Bitmap snapshot = captureScreen();
         themeTransitionRendering = true;
@@ -1130,7 +1324,7 @@ public class MainActivity extends Activity {
         final Bitmap bitmap = themeSnapshotBitmap;
         themeSnapshotOverlay = null;
         themeSnapshotBitmap = null;
-        if (!fade || Motion.reduced(this)) {
+        if (!fade || Motion.reduced(this, Motion.FEATURE_COVER_FLIGHT)) {
             overlay.animate().cancel();
             if (overlay.getParent() == root) root.removeView(overlay);
             if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
@@ -1190,11 +1384,21 @@ public class MainActivity extends Activity {
         lp.setMargins(Ui.dp(this, 16), 0, Ui.dp(this, 16), bottomMargin);
         root.addView(tv, lp);
         activeSnackbar = tv;
-        tv.setAlpha(0f);
-        tv.setTranslationY(Ui.dp(this, 18));
-        tv.animate().alpha(1f).translationY(0f).setDuration(180).start();
+        if (Motion.reduced(this, Motion.FEATURE_SNACKBAR)) {
+            tv.setAlpha(1f);
+            tv.setTranslationY(0f);
+        } else {
+            tv.setAlpha(0f);
+            tv.setTranslationY(Ui.dp(this, 18));
+            tv.animate().alpha(1f).translationY(0f).setDuration(180).start();
+        }
         tv.postDelayed(() -> {
             if (token != snackToken) return;
+            if (Motion.reduced(this, Motion.FEATURE_SNACKBAR)) {
+                if (tv.getParent() == root) root.removeView(tv);
+                if (activeSnackbar == tv) activeSnackbar = null;
+                return;
+            }
             tv.animate().alpha(0f).translationY(Ui.dp(this, 12)).setDuration(180)
                     .withEndAction(() -> {
                         if (tv.getParent() == root) root.removeView(tv);

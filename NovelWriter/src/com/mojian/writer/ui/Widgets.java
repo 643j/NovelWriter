@@ -1,5 +1,8 @@
 package com.mojian.writer.ui;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
@@ -16,6 +19,7 @@ import android.view.ViewGroup;
 import android.view.MotionEvent;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.Interpolator;
 import android.widget.EditText;
 import android.widget.ScrollView;
 import android.widget.FrameLayout;
@@ -86,9 +90,10 @@ public final class Widgets {
 
     public static LinearLayout card(Context c, Theme.Palette p) {
         LinearLayout card = Ui.column(c);
-        card.setBackground(Ui.roundedStroke(p.surfaceLow,
-                Theme.alpha(p.outlineVariant, 0.35f), Ui.dp(c, 1), Ui.dp(c, Ui.RADIUS_CARD)));
+        card.setBackground(Ui.cardFillStroke(p,
+                Theme.alpha(p.outlineVariant, 0.46f), Ui.dp(c, 1), Ui.dp(c, Ui.RADIUS_CARD)));
         card.setPadding(Ui.dp(c, 20), Ui.dp(c, 18), Ui.dp(c, 20), Ui.dp(c, 18));
+        card.setElevation(Ui.dp(c, 1.5f));
         card.setClipToOutline(true);
         return card;
     }
@@ -109,7 +114,7 @@ public final class Widgets {
 
     public static TextView chip(Context c, String text, int bg, int fg) {
         TextView tv = Ui.text(c, text, 11, fg, 600);
-        tv.setPadding(Ui.dp(c, 9), Ui.dp(c, 3), Ui.dp(c, 9), Ui.dp(c, 3));
+        tv.setPadding(Ui.dp(c, 10), Ui.dp(c, 4), Ui.dp(c, 10), Ui.dp(c, 4));
         tv.setBackground(Ui.rounded(bg, Ui.dp(c, Ui.RADIUS_CHIP)));
         tv.setSingleLine(true);
         return tv;
@@ -155,6 +160,7 @@ public final class Widgets {
         iv.setBackground(Ui.circleRipple(rippleColor));
         iv.setClickable(true);
         iv.setFocusable(true);
+        Motion.pressScale(iv, 0.90f);
         iv.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(c, 48), Ui.dp(c, 48)));
         return iv;
     }
@@ -195,6 +201,7 @@ public final class Widgets {
         b.setBackground(background);
         b.setClickable(true);
         b.setFocusable(true);
+        Motion.pressScale(b, 0.96f);
         if (iconRes != 0) {
             ImageView icon = icon(c, iconRes, fg, 18);
             LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(c, 18), Ui.dp(c, 18));
@@ -271,11 +278,14 @@ public final class Widgets {
     /** Standard 56dp circular FAB with a 48dp+ touch area and accessible label. */
     public static FrameLayout fabCircle(Context c, Theme.Palette p, int iconRes, String description) {
         FrameLayout fab = new FrameLayout(c);
-        fab.setBackground(Ui.ripple(Ui.circle(p.primary), Theme.alpha(p.onPrimary, 0.22f)));
+        fab.setBackground(Ui.ripple(Ui.gradient(p.primary,
+                Theme.blend(p.primary, Color.BLACK, 0.26f), Ui.dp(c, 999)),
+                Theme.alpha(p.onPrimary, 0.22f)));
         fab.setClipToOutline(true);
         fab.setElevation(Ui.dp(c, 6));
         fab.setClickable(true);
         fab.setFocusable(true);
+        Motion.pressScale(fab, 0.94f);
         fab.setContentDescription(description);
         if (description != null) fab.setTooltipText(description);
         ImageView icon = icon(c, iconRes, p.onPrimary, 24);
@@ -341,7 +351,8 @@ public final class Widgets {
         box.setPadding(Ui.dp(c, 24), Ui.dp(c, 34), Ui.dp(c, 24), Ui.dp(c, 34));
 
         FrameLayout circle = new FrameLayout(c);
-        circle.setBackground(Ui.rounded(p.surfaceHigh, Ui.dp(c, 999)));
+        circle.setBackground(Ui.rounded(Theme.blend(p.surfaceHigh,
+                p.primaryContainer, p.dark ? 0.24f : 0.34f), Ui.dp(c, 999)));
         ImageView icon = icon(c, iconRes, p.onSurfaceVariant, 28);
         FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(Ui.dp(c, 28), Ui.dp(c, 28), Gravity.CENTER);
         circle.addView(icon, ilp);
@@ -374,9 +385,160 @@ public final class Widgets {
 
     // -------------------------------------------------------------- Dialogs
 
+    /**
+     * Dialog with a light-weight enter/exit transition. Sheets slide up from
+     * the bottom while only the scrim fades; centred dialogs scale and fade.
+     * All dismiss paths (button, scrim tap, back key) use the same animation.
+     */
+    private static final class AnimatedDialog extends Dialog {
+        private static final int SCRIM_ALPHA = Math.round(255f * 0.42f);
+
+        private View scrim;
+        private View panel;
+        private boolean sheetMode;
+        private boolean closing;
+        private int currentScrimAlpha;
+        private ValueAnimator scrimAnimator;
+
+        AnimatedDialog(Activity activity, boolean sheetMode) {
+            super(activity);
+            this.sheetMode = sheetMode;
+        }
+
+        void setTransitionViews(View scrim, View panel, boolean sheetMode) {
+            this.scrim = scrim;
+            this.panel = panel;
+            this.sheetMode = sheetMode;
+            // Default to the final dim level; animated paths reset it to 0
+            // before showing and fade it back in.
+            applyScrimAlpha(SCRIM_ALPHA);
+        }
+
+        void prepareSheetIn() {
+            applyScrimAlpha(0);
+            panel.setTranslationY(Ui.screenHeightPx(getContext()));
+        }
+
+        void playSheetIn() {
+            if (Motion.reduced(getContext(), Motion.FEATURE_OVERLAYS)) return;
+            scrim.post(() -> {
+                animateScrimTo(SCRIM_ALPHA, 220L, Motion.EMPHASIZED_DECELERATE, null);
+                panel.animate()
+                        .translationY(0f)
+                        .setDuration(320L)
+                        .setInterpolator(Motion.EMPHASIZED_DECELERATE)
+                        .start();
+            });
+        }
+
+        void prepareCenteredIn() {
+            applyScrimAlpha(0);
+            panel.setAlpha(0f);
+            panel.setScaleX(0.94f);
+            panel.setScaleY(0.94f);
+        }
+
+        void playCenteredIn() {
+            if (Motion.reduced(getContext(), Motion.FEATURE_OVERLAYS)) return;
+            scrim.post(() -> {
+                animateScrimTo(SCRIM_ALPHA, 220L, Motion.EMPHASIZED_DECELERATE, null);
+                panel.animate()
+                        .alpha(1f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(260L)
+                        .setInterpolator(Motion.EMPHASIZED_DECELERATE)
+                        .start();
+            });
+        }
+
+        /** Used when one dialog immediately hands off to another dialog. */
+        void dismissNow() {
+            if (scrimAnimator != null) scrimAnimator.cancel();
+            if (panel != null) panel.animate().cancel();
+            finishDismiss();
+        }
+
+        @Override
+        public void dismiss() {
+            if (closing) return;
+            if (scrim == null || panel == null || Motion.reduced(getContext(), Motion.FEATURE_OVERLAYS) || !isShowing()) {
+                super.dismiss();
+                return;
+            }
+            closing = true;
+            if (sheetMode) {
+                // Slide the opaque panel completely off-screen; the scrim alone
+                // fades, so the underlying UI never shows through the sheet.
+                float exit = Math.max(panel.getHeight(), Ui.dp(getContext(), 240))
+                        + Ui.dp(getContext(), 24);
+                panel.animate().cancel();
+                panel.animate()
+                        .translationY(exit)
+                        .setDuration(230L)
+                        .setInterpolator(Motion.EMPHASIZED_ACCELERATE)
+                        .start();
+                animateScrimTo(0, 210L, Motion.EMPHASIZED_ACCELERATE, this::finishDismiss);
+            } else {
+                panel.animate().cancel();
+                panel.animate()
+                        .scaleX(0.94f)
+                        .scaleY(0.94f)
+                        .alpha(0f)
+                        .setDuration(170L)
+                        .setInterpolator(Motion.EMPHASIZED_ACCELERATE)
+                        .start();
+                animateScrimTo(0, 190L, Motion.EMPHASIZED_ACCELERATE, this::finishDismiss);
+            }
+        }
+
+        private void finishDismiss() {
+            closing = false;
+            try {
+                if (isShowing()) super.dismiss();
+            } catch (RuntimeException ignored) {
+                // The activity may already be finishing.
+            }
+        }
+
+        private void applyScrimAlpha(int alpha) {
+            currentScrimAlpha = Math.max(0, Math.min(255, alpha));
+            if (scrim == null) return;
+            Drawable bg = scrim.getBackground();
+            if (bg != null) bg.mutate().setAlpha(currentScrimAlpha);
+        }
+
+        private void animateScrimTo(int targetAlpha, long duration,
+                                    Interpolator interpolator, Runnable endAction) {
+            if (scrimAnimator != null) scrimAnimator.cancel();
+            int target = Math.max(0, Math.min(255, targetAlpha));
+            scrimAnimator = ValueAnimator.ofInt(currentScrimAlpha, target);
+            scrimAnimator.setDuration(duration);
+            scrimAnimator.setInterpolator(interpolator);
+            scrimAnimator.addUpdateListener(
+                    animation -> applyScrimAlpha((Integer) animation.getAnimatedValue()));
+            if (endAction != null) {
+                scrimAnimator.addListener(new AnimatorListenerAdapter() {
+                    private boolean canceled;
+
+                    @Override
+                    public void onAnimationCancel(Animator animation) {
+                        canceled = true;
+                    }
+
+                    @Override
+                    public void onAnimationEnd(Animator animation) {
+                        if (!canceled) endAction.run();
+                    }
+                });
+            }
+            scrimAnimator.start();
+        }
+    }
+
     public static void showConfirm(Activity activity, Theme.Palette p, String title, String message,
                                    String confirmLabel, boolean destructive, Runnable onConfirm) {
-        Dialog d = new Dialog(activity);
+        AnimatedDialog d = new AnimatedDialog(activity, false);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         FrameLayout outer = new FrameLayout(activity);
         outer.setPadding(Ui.dp(activity, 24), Ui.dp(activity, 24),
@@ -431,12 +593,15 @@ public final class Widgets {
                 Math.max(1, cardW), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         d.setContentView(outer);
         configureCenteredDialog(activity, d, outer, cardScroll);
+        d.setTransitionViews(outer, cardScroll, false);
+        if (!Motion.reduced(activity, Motion.FEATURE_OVERLAYS)) d.prepareCenteredIn();
         d.show();
+        if (!Motion.reduced(activity, Motion.FEATURE_OVERLAYS)) d.playCenteredIn();
     }
 
     public static void showInput(Activity activity, Theme.Palette p, String title, String hint,
                                  String initial, String confirmLabel, Consumer<String> onResult) {
-        Dialog d = new Dialog(activity);
+        AnimatedDialog d = new AnimatedDialog(activity, false);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         FrameLayout outer = new FrameLayout(activity);
         outer.setPadding(Ui.dp(activity, 24), Ui.dp(activity, 24),
@@ -496,7 +661,10 @@ public final class Widgets {
                 Math.max(1, cardW), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         d.setContentView(outer);
         configureCenteredDialog(activity, d, outer, cardScroll);
+        d.setTransitionViews(outer, cardScroll, false);
+        if (!Motion.reduced(activity, Motion.FEATURE_OVERLAYS)) d.prepareCenteredIn();
         d.show();
+        if (!Motion.reduced(activity, Motion.FEATURE_OVERLAYS)) d.playCenteredIn();
     }
 
     private static void configureCenteredDialog(Activity activity, Dialog d, FrameLayout outer,
@@ -504,7 +672,7 @@ public final class Widgets {
         content.setClickable(true);
         outer.setOnClickListener(v -> d.dismiss());
         outer.setClickable(true);
-        outer.setBackgroundColor(Theme.alpha(Color.BLACK, 0.42f));
+        outer.setBackgroundColor(Color.BLACK);
         Window w = d.getWindow();
         if (w == null) return;
         // Full-screen window with its own scrim: a WRAP_CONTENT window ends at
@@ -523,12 +691,12 @@ public final class Widgets {
     }
 
     public static Dialog showSheet(Activity activity, Theme.Palette p, View content) {
-        final Dialog d = new Dialog(activity);
+        final AnimatedDialog d = new AnimatedDialog(activity, true);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         boolean wide = Ui.useRail(activity);
 
         final FrameLayout outer = new FrameLayout(activity);
-        outer.setBackgroundColor(Theme.alpha(Color.BLACK, 0.42f));
+        outer.setBackgroundColor(Color.BLACK);
         int side = wide ? Ui.dp(activity, 24) : 0;
         int bottom = wide ? Ui.dp(activity, 24) : 0;
         int topScrim = Ui.dp(activity, wide ? 24 : 40);
@@ -575,6 +743,8 @@ public final class Widgets {
                         if (event.getActionMasked() == MotionEvent.ACTION_UP
                                 && panel.getTranslationY() > Ui.dp(activity, 80)) {
                             d.dismiss();
+                        } else if (Motion.reduced(activity, Motion.FEATURE_OVERLAYS)) {
+                            panel.setTranslationY(0f);
                         } else {
                             panel.animate().translationY(0f).setDuration(160L).start();
                         }
@@ -625,7 +795,10 @@ public final class Widgets {
             w.setAttributes(lp);
         }
         d.setCanceledOnTouchOutside(true);
+        d.setTransitionViews(outer, panel, true);
+        if (!Motion.reduced(activity, Motion.FEATURE_OVERLAYS)) d.prepareSheetIn();
         d.show();
+        if (!Motion.reduced(activity, Motion.FEATURE_OVERLAYS)) d.playSheetIn();
         return d;
     }
 
@@ -673,7 +846,11 @@ public final class Widgets {
             TextView label = Ui.text(activity, labels[i], 15, fg, 600);
             row.addView(label, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             row.setOnClickListener(v -> {
-                if (holder[0] != null) holder[0].dismiss();
+                if (holder[0] instanceof AnimatedDialog) {
+                    ((AnimatedDialog) holder[0]).dismissNow();
+                } else if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
                 if (onAction != null) onAction.accept(index);
             });
             content.addView(row, Ui.matchWrap());

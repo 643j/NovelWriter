@@ -28,7 +28,7 @@ public final class Ui {
     public static final int RADIUS_CARD = 20;
     public static final int RADIUS_CARD_SMALL = 16;
     public static final int RADIUS_BUTTON = 14;
-    public static final int RADIUS_CHIP = 8;
+    public static final int RADIUS_CHIP = 10;
     public static final int RADIUS_INPUT = 16;
     public static final int RADIUS_SHEET = 24;
     public static final int RADIUS_FAB = 16;
@@ -154,6 +154,46 @@ public final class Ui {
                 new int[]{top, bottom});
         gd.setShape(GradientDrawable.RECTANGLE);
         return gd;
+    }
+
+    /** Soft ambient background: a barely tinted top fading into the page colour. */
+    public static GradientDrawable screenBackground(Context c, Theme.Palette p) {
+        int top = Theme.blend(p.background, p.primary, p.dark ? 0.075f : 0.040f);
+        return verticalGradient(top, p.background);
+    }
+
+    /** Gradient fill with a matching rounded outline, used for raised cards. */
+    public static GradientDrawable gradientStroke(int start, int end, int strokeColor,
+                                                  float strokeWidthPx, float radiusPx) {
+        GradientDrawable gd = gradient(start, end, radiusPx);
+        gd.setStroke(Math.max(1, Math.round(strokeWidthPx)), strokeColor);
+        return gd;
+    }
+
+    /** Subtle card fill: light top edge settling into the surface container tone. */
+    public static GradientDrawable cardFill(Theme.Palette p, float radiusPx) {
+        int top = p.surfaceLow;
+        int bottom = Theme.blend(p.surfaceLow, p.surfaceContainer, p.dark ? 0.42f : 0.55f);
+        return gradient(top, bottom, radiusPx);
+    }
+
+    public static GradientDrawable cardFillStroke(Theme.Palette p, int strokeColor,
+                                                  float strokeWidthPx, float radiusPx) {
+        GradientDrawable gd = cardFill(p, radiusPx);
+        gd.setStroke(Math.max(1, Math.round(strokeWidthPx)), strokeColor);
+        return gd;
+    }
+
+    /** Small primary accent bar paired with section titles. */
+    public static LinearLayout sectionHeader(Context c, Theme.Palette p, String title) {
+        LinearLayout row = row(c);
+        View bar = new View(c);
+        bar.setBackground(rounded(p.primary, dp(c, 999)));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(c, 4), dp(c, 16));
+        blp.setMarginEnd(dp(c, 8));
+        row.addView(bar, blp);
+        row.addView(serif(c, title, 20, p.onSurface, 700));
+        return row;
     }
 
     public static Drawable ripple(Drawable content, int rippleColor) {

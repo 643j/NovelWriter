@@ -32,10 +32,47 @@ public final class Motion {
     public static final long FADE_DURATION_MS = 200L;
     public static final int MAX_STAGGER_STEPS = 8;
 
+    // Fine-grained categories controlled from Settings → 界面动效. Keep this
+    // order aligned with Store.MOTION_KEYS.
+    public static final int FEATURE_SCREEN_TRANSITIONS = 0;
+    public static final int FEATURE_TAB_TRANSITIONS = 1;
+    public static final int FEATURE_OVERLAYS = 2;
+    public static final int FEATURE_THEME_TRANSITIONS = 3;
+    public static final int FEATURE_LIST_DATA = 4;
+    public static final int FEATURE_COVER_FLIGHT = 5;
+    public static final int FEATURE_PRESS_NAV = 6;
+    public static final int FEATURE_CONTROLS = 7;
+    public static final int FEATURE_SNACKBAR = 8;
+    public static final int FEATURE_COUNT = 9;
+
+    private static volatile boolean animationsEnabled = true;
+    private static final boolean[] featureEnabled = new boolean[FEATURE_COUNT];
+
+    static {
+        java.util.Arrays.fill(featureEnabled, true);
+    }
+
     private Motion() {}
 
-    /** True when system animator scale is zero (animations disabled). */
-    public static boolean reduced(Context c) {
+    /** Master switch synced from the app's 界面动效 setting. */
+    public static void setAnimationsEnabled(boolean enabled) {
+        animationsEnabled = enabled;
+    }
+
+    public static boolean isAnimationsEnabled() {
+        return animationsEnabled;
+    }
+
+    public static void setFeatureEnabled(int feature, boolean enabled) {
+        if (feature < 0 || feature >= FEATURE_COUNT) return;
+        featureEnabled[feature] = enabled;
+    }
+
+    public static boolean isFeatureEnabled(int feature) {
+        return feature >= 0 && feature < FEATURE_COUNT && featureEnabled[feature];
+    }
+
+    private static boolean systemReduced(Context c) {
         try {
             return Settings.Global.getFloat(c.getContentResolver(),
                     Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
@@ -44,13 +81,23 @@ public final class Motion {
         }
     }
 
+    /** True when the master switch or system setting disables all motion. */
+    public static boolean reduced(Context c) {
+        return !animationsEnabled || systemReduced(c);
+    }
+
+    /** True when the master switch, a category switch, or system disables it. */
+    public static boolean reduced(Context c, int feature) {
+        return !animationsEnabled || !isFeatureEnabled(feature) || systemReduced(c);
+    }
+
     /**
      * Staggers a fade + upward slide across the direct children of {@code group}.
      * Runs once after the first layout. Children far below the viewport keep
      * their final state, and delays are capped so the last item never feels late.
      */
     public static void staggerEntrance(final ViewGroup group) {
-        if (group == null || reduced(group.getContext())) return;
+        if (group == null || reduced(group.getContext(), FEATURE_LIST_DATA)) return;
         final long base = 30L;
         group.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override
@@ -81,7 +128,7 @@ public final class Motion {
 
     /** Quick fade + slide entrance for a single freshly inserted view. */
     public static void enter(View v) {
-        if (v == null || reduced(v.getContext())) return;
+        if (v == null || reduced(v.getContext(), FEATURE_LIST_DATA)) return;
         v.setAlpha(0f);
         v.setTranslationY(Ui.dp(v.getContext(), 10));
         v.animate().alpha(1f).translationY(0f)
@@ -98,7 +145,7 @@ public final class Motion {
     public static void crossfade(final ViewGroup host, final View oldView,
                                  final View newView, int direction) {
         if (host == null) return;
-        if (oldView == null || reduced(host.getContext())) {
+        if (oldView == null || reduced(host.getContext(), FEATURE_TAB_TRANSITIONS)) {
             if (oldView != null && oldView.getParent() == host) host.removeView(oldView);
             host.addView(newView, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -113,13 +160,13 @@ public final class Motion {
         }
         host.addView(newView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        float drift = Ui.dp(host.getContext(), 14) * Math.signum(direction);
+        float drift = Ui.dp(host.getContext(), 20) * Math.signum(direction);
         newView.setAlpha(0f);
         newView.setTranslationX(drift);
         newView.animate()
                 .alpha(1f)
                 .translationX(0f)
-                .setDuration(FADE_DURATION_MS + 40L)
+                .setDuration(280L)
                 .setInterpolator(EMPHASIZED_DECELERATE)
                 .start();
 
@@ -139,12 +186,12 @@ public final class Motion {
         };
         fade.animate()
                 .alpha(0f)
-                .setDuration(FADE_DURATION_MS - 40L)
+                .setDuration(200L)
                 .setInterpolator(EMPHASIZED_ACCELERATE)
                 .withEndAction(cleanup)
                 .start();
         // Guaranteed cleanup even if the animator is interrupted mid-flight.
-        host.postDelayed(cleanup, FADE_DURATION_MS + 120L);
+        host.postDelayed(cleanup, 380L);
     }
 
     /** Captures a laid-out view into a bitmap for a lightweight fade overlay. */
@@ -167,7 +214,7 @@ public final class Motion {
      * flight, where the outgoing screen is already covered by a snapshot).
      */
     public static void screenEnter(View v, int direction) {
-        if (v == null || reduced(v.getContext())) return;
+        if (v == null || reduced(v.getContext(), FEATURE_SCREEN_TRANSITIONS)) return;
         float dx = Ui.dp(v.getContext(), 26) * Math.signum(direction);
         v.setAlpha(0f);
         v.setTranslationX(dx);
@@ -175,6 +222,74 @@ public final class Motion {
                 .setDuration(280L)
                 .setInterpolator(EMPHASIZED_DECELERATE)
                 .start();
+    }
+
+    /**
+     * Slides an incoming screen into place without touching its alpha. Used
+     * together with an outgoing snapshot overlay for push / pop navigation.
+     */
+    public static void screenSlide(View v, int direction, long durationMs) {
+        if (v == null || reduced(v.getContext(), FEATURE_SCREEN_TRANSITIONS)) return;
+        float dx = Ui.dp(v.getContext(), 30) * Math.signum(direction);
+        v.animate().cancel();
+        v.setTranslationX(dx);
+        v.animate()
+                .translationX(0f)
+                .setDuration(durationMs)
+                .setInterpolator(EMPHASIZED_DECELERATE)
+                .start();
+    }
+
+    /** Scales a selected navigation pill into place when a tab is rendered. */
+    public static void selectedPillIn(View v) {
+        if (v == null || reduced(v.getContext(), FEATURE_PRESS_NAV)) return;
+        v.setAlpha(0f);
+        v.setScaleX(0.82f);
+        v.setScaleY(0.82f);
+        v.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(240L)
+                .setInterpolator(EMPHASIZED_DECELERATE)
+                .start();
+    }
+
+    /** Subtle tactile press scale for buttons, FABs and tappable cards. */
+    public static void pressScale(View v, float pressedScale) {
+        if (v == null) return;
+        v.setOnTouchListener((view, event) -> {
+            if (!view.isEnabled() || reduced(view.getContext(), FEATURE_PRESS_NAV)) {
+                view.setScaleX(1f);
+                view.setScaleY(1f);
+                return false;
+            }
+            switch (event.getActionMasked()) {
+                case android.view.MotionEvent.ACTION_DOWN:
+                    view.animate().cancel();
+                    view.animate()
+                            .scaleX(pressedScale)
+                            .scaleY(pressedScale)
+                            .setDuration(90L)
+                            .setInterpolator(EMPHASIZED_DECELERATE)
+                            .start();
+                    break;
+                case android.view.MotionEvent.ACTION_UP:
+                case android.view.MotionEvent.ACTION_CANCEL:
+                    view.animate().cancel();
+                    view.animate()
+                            .scaleX(1f)
+                            .scaleY(1f)
+                            .setDuration(170L)
+                            .setInterpolator(EMPHASIZED_DECELERATE)
+                            .start();
+                    break;
+                default:
+                    break;
+            }
+            // Keep the platform click/ripple handling intact.
+            return false;
+        });
     }
 
     /** Cancels any running entrance animation and restores a neutral state. */

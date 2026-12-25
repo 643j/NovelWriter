@@ -62,14 +62,22 @@ public class MaterialSwitch extends View {
 
     private void toggle() {
         checked = !checked;
-        if (animator != null) animator.cancel();
-        animator = ValueAnimator.ofFloat(progress, checked ? 1f : 0f);
-        animator.setDuration(180L);
-        animator.addUpdateListener(a -> {
-            progress = (float) a.getAnimatedValue();
+        if (animator != null) {
+            animator.cancel();
+            animator = null;
+        }
+        if (Motion.reduced(getContext(), Motion.FEATURE_CONTROLS)) {
+            progress = checked ? 1f : 0f;
             invalidate();
-        });
-        animator.start();
+        } else {
+            animator = ValueAnimator.ofFloat(progress, checked ? 1f : 0f);
+            animator.setDuration(180L);
+            animator.addUpdateListener(a -> {
+                progress = (float) a.getAnimatedValue();
+                invalidate();
+            });
+            animator.start();
+        }
         if (listener != null) listener.onCheckedChange(this, checked);
     }
 

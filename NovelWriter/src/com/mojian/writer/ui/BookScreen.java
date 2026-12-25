@@ -41,7 +41,7 @@ public class BookScreen {
     public View build() {
         Book book = store.findBook(bookId);
         FrameLayout root = new FrameLayout(host);
-        root.setBackgroundColor(p.background);
+        root.setBackground(Ui.screenBackground(host, p));
         if (book == null) {
             TextView missing = Ui.text(host, "作品不存在", 16, p.onSurfaceVariant, 500);
             missing.setGravity(Gravity.CENTER);
@@ -134,7 +134,7 @@ public class BookScreen {
         LinearLayout bar = Ui.row(host);
         bar.setPadding(Ui.dp(host, 8), Ui.dp(host, 8),
                 Ui.dp(host, twoPane ? 24 : 12), Ui.dp(host, 6));
-        bar.setBackgroundColor(p.background);
+        bar.setBackgroundColor(Color.TRANSPARENT);
 
         ImageView back = Widgets.iconButton(host, R.drawable.ic_arrow_back, p.onSurface, p.ripple, "返回");
         back.setOnClickListener(v -> host.closeBook());
@@ -161,7 +161,7 @@ public class BookScreen {
         LinearLayout wrap = Ui.row(host);
         int hPad = Ui.dp(host, twoPane ? 32 : 20);
         wrap.setPadding(hPad, Ui.dp(host, 2), hPad, Ui.dp(host, 8));
-        wrap.setBackgroundColor(p.background);
+        wrap.setBackgroundColor(Color.TRANSPARENT);
         SegmentedView seg = new SegmentedView(host, p, WorkbenchScreen.TAB_LABELS, 0, index -> {
             if (index == WorkbenchScreen.TAB_OUTLINE) {
                 host.openWorkbench(bookId, WorkbenchScreen.TAB_OUTLINE);
@@ -178,8 +178,9 @@ public class BookScreen {
 
     private View buildBookInfoCard(Book book, boolean wide) {
         LinearLayout card = Ui.column(host);
-        card.setBackground(Ui.roundedStroke(p.surfaceLow,
-                Theme.alpha(p.outlineVariant, 0.35f), Ui.dp(host, 1), Ui.dp(host, Ui.RADIUS_CARD)));
+        card.setBackground(Ui.cardFillStroke(p,
+                Theme.alpha(p.outlineVariant, 0.46f), Ui.dp(host, 1), Ui.dp(host, Ui.RADIUS_CARD)));
+        card.setElevation(Ui.dp(host, 2f));
         card.setPadding(Ui.dp(host, 18), Ui.dp(host, 18), Ui.dp(host, 18), Ui.dp(host, 18));
         card.setClipToOutline(true);
 
@@ -258,7 +259,7 @@ public class BookScreen {
 
     private View buildChapterHeader(Book book, boolean wide) {
         LinearLayout row = Ui.row(host);
-        row.addView(Ui.serif(host, "章节列表", 20, p.onSurface, 700));
+        row.addView(Ui.sectionHeader(host, p, "章节列表"));
         TextView count = Widgets.chip(host, book.chapters.size() + " 章",
                 p.surfaceHigh, p.onSurfaceVariant);
         LinearLayout.LayoutParams clp = Ui.wrapWrap();
@@ -283,18 +284,22 @@ public class BookScreen {
             LinearLayout card = Ui.row(host);
             card.setGravity(Gravity.TOP);
             card.setPadding(Ui.dp(host, 12), Ui.dp(host, 12), Ui.dp(host, 8), Ui.dp(host, 12));
-            GradientDrawable bg = Ui.roundedStroke(p.surfaceLow,
-                    Theme.alpha(p.outlineVariant, 0.35f), Ui.dp(host, 1), Ui.dp(host, 18));
+            GradientDrawable bg = Ui.cardFillStroke(p,
+                    Theme.alpha(p.outlineVariant, 0.46f), Ui.dp(host, 1), Ui.dp(host, 18));
             card.setBackground(Ui.ripple(bg, p.ripple));
+            card.setElevation(Ui.dp(host, 1.5f));
             card.setClipToOutline(true);
             card.setClickable(true);
             card.setFocusable(true);
+            Motion.pressScale(card, 0.99f);
             card.setContentDescription(chapter.displayTitle() + "，" + (words == 0 ? "待写" : "草稿")
                     + "，" + Ui.formatNumber(words) + " 字");
             card.setOnClickListener(v -> host.openEditor(book.id, chapter.id));
 
             FrameLayout badge = new FrameLayout(host);
-            badge.setBackground(Ui.rounded(p.primaryContainer, Ui.dp(host, 10)));
+            badge.setBackground(Ui.gradient(p.primaryContainer,
+                    Theme.blend(p.primaryContainer, p.primary, p.dark ? 0.14f : 0.10f),
+                    Ui.dp(host, 10)));
             TextView num = Ui.text(host, String.format(java.util.Locale.CHINA, "%02d", i + 1),
                     12, p.onPrimaryContainer, 700);
             badge.addView(num, new FrameLayout.LayoutParams(

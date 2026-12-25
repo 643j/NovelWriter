@@ -63,7 +63,7 @@ public class BarChartView extends View {
                                 int textColor, int mutedColor, long startDelayMs) {
         setData(values, labels, highlightIndex, barColor, highlightColor,
                 trackColor, textColor, mutedColor);
-        if (Motion.reduced(getContext()) || this.values.length == 0) return;
+        if (Motion.reduced(getContext(), Motion.FEATURE_LIST_DATA) || this.values.length == 0) return;
         growth = 0f;
         long total = GROW_DURATION_MS + GROW_STAGGER_MS * (this.values.length - 1);
         animator = ValueAnimator.ofFloat(0f, 1f);

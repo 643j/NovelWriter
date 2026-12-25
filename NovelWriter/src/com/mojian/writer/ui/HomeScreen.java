@@ -70,7 +70,7 @@ public class HomeScreen {
 
     public View build() {
         FrameLayout root = new FrameLayout(host);
-        root.setBackgroundColor(p.background);
+        root.setBackground(Ui.screenBackground(host, p));
 
         LinearLayout page = Ui.column(host);
         page.setLayoutParams(new FrameLayout.LayoutParams(
@@ -154,7 +154,7 @@ public class HomeScreen {
         LinearLayout bar = Ui.row(host);
         bar.setPadding(Ui.dp(host, twoPane ? 32 : 18), Ui.dp(host, 12),
                 Ui.dp(host, twoPane ? 32 : 14), Ui.dp(host, 8));
-        bar.setBackgroundColor(p.background);
+        bar.setBackgroundColor(Color.TRANSPARENT);
 
         FrameLayout badge = Widgets.logoBadge(host, p, twoPane ? 38 : 34);
         bar.addView(badge);
@@ -185,9 +185,11 @@ public class HomeScreen {
         card.setClipToOutline(true);
 
         if (book == null) {
-            GradientDrawable bg = Ui.gradient(p.primary,
-                    Theme.blend(p.primary, Color.BLACK, 0.36f), Ui.dp(host, Ui.RADIUS_CARD));
+            GradientDrawable bg = Ui.gradientStroke(p.primary,
+                    Theme.blend(p.primary, Color.BLACK, 0.36f),
+                    Theme.alpha(Color.WHITE, 0.16f), Ui.dp(host, 1), Ui.dp(host, 22));
             card.setBackground(Ui.ripple(bg, Theme.alpha(Color.WHITE, 0.12f)));
+            card.setElevation(Ui.dp(host, 2.5f));
             TextView label = Ui.text(host, "开始创作", 11, Theme.alpha(Color.WHITE, 0.78f), 700);
             label.setLetterSpacing(0.06f);
             card.addView(label, Ui.wrapWrap());
@@ -216,10 +218,13 @@ public class HomeScreen {
         if (chapter == null && !currentBook.chapters.isEmpty()) chapter = currentBook.chapters.get(0);
         final Chapter currentChapter = chapter;
 
-        GradientDrawable bg = Ui.gradient(CoverView.coverStart(currentBook.coverStyle),
-                CoverView.coverEnd(currentBook.coverStyle), Ui.dp(host, Ui.RADIUS_CARD));
+        GradientDrawable bg = Ui.gradientStroke(CoverView.coverStart(currentBook.coverStyle),
+                CoverView.coverEnd(currentBook.coverStyle),
+                Theme.alpha(Color.WHITE, 0.15f), Ui.dp(host, 1), Ui.dp(host, 22));
         card.setBackground(Ui.ripple(bg, Theme.alpha(Color.WHITE, 0.10f)));
+        card.setElevation(Ui.dp(host, 2.5f));
         card.setClickable(true);
+        Motion.pressScale(card, 0.992f);
 
         LinearLayout row = Ui.row(host);
         row.setGravity(Gravity.TOP);
@@ -334,32 +339,44 @@ public class HomeScreen {
 
         LinearLayout row = Ui.row(host);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(host, 8), Ui.dp(host, 4), Ui.dp(host, 8), Ui.dp(host, 4));
-        row.setMinimumHeight(Ui.dp(host, 48));
-        row.setBackground(Ui.selectable(p.surfaceContainer,
-                Ui.dp(host, Ui.RADIUS_CARD_SMALL), p.ripple));
+        row.setPadding(Ui.dp(host, 8), Ui.dp(host, 7), Ui.dp(host, 8), Ui.dp(host, 7));
+        row.setMinimumHeight(Ui.dp(host, 58));
+        row.setBackground(Ui.ripple(Ui.cardFillStroke(p,
+                Theme.alpha(p.outlineVariant, 0.46f), Ui.dp(host, 1),
+                Ui.dp(host, Ui.RADIUS_CARD_SMALL)), p.ripple));
+        row.setElevation(Ui.dp(host, 1.5f));
         row.setClipToOutline(true);
         row.setClickable(true);
         row.setFocusable(true);
+        Motion.pressScale(row, 0.988f);
         row.setContentDescription("今日已写 " + Ui.formatNumber(today) + " 字，目标 "
                 + Ui.formatNumber(goal) + " 字；连续创作 " + streak + " 天；本周 "
                 + Ui.formatNumber(weekTotal) + " 字。点击查看统计");
         row.setOnClickListener(v -> host.showTab(MainActivity.TAB_STATS));
 
-        row.addView(metricCell("今日 " + Ui.formatNumber(today) + " 字"), metricLp());
+        row.addView(metricCell("今日已写", Ui.formatNumber(today) + " 字"), metricLp());
         row.addView(metricDivider());
-        row.addView(metricCell("连续 " + streak + " 天"), metricLp());
+        row.addView(metricCell("连续创作", streak + " 天"), metricLp());
         row.addView(metricDivider());
-        row.addView(metricCell("本周 " + Ui.formatNumber(weekTotal) + " 字"), metricLp());
+        row.addView(metricCell("本周累计", Ui.formatNumber(weekTotal) + " 字"), metricLp());
         return row;
     }
 
-    private TextView metricCell(String text) {
-        TextView tv = Ui.text(host, text, 12, p.onSurface, 600);
-        tv.setGravity(Gravity.CENTER);
-        tv.setSingleLine(true);
-        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        return tv;
+    private LinearLayout metricCell(String label, String value) {
+        LinearLayout cell = Ui.column(host);
+        cell.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView labelView = Ui.text(host, label, 10, p.onSurfaceVariant, 600);
+        labelView.setSingleLine(true);
+        labelView.setGravity(Gravity.CENTER);
+        cell.addView(labelView, Ui.matchWrap());
+        TextView valueView = Ui.text(host, value, 13, p.onSurface, 700);
+        valueView.setGravity(Gravity.CENTER);
+        valueView.setSingleLine(true);
+        valueView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams vlp = Ui.matchWrap();
+        vlp.topMargin = Ui.dp(host, 1);
+        cell.addView(valueView, vlp);
+        return cell;
     }
 
     private LinearLayout.LayoutParams metricLp() {
@@ -434,7 +451,7 @@ public class HomeScreen {
         LinearLayout section = Ui.column(host);
 
         LinearLayout header = Ui.row(host);
-        header.addView(Ui.serif(host, "我的书架", 20, p.onSurface, 700));
+        header.addView(Ui.sectionHeader(host, p, "我的书架"));
         shelfCountChip = Widgets.chip(host, store.getBooks().size() + " 部",
                 p.surfaceHigh, p.onSurfaceVariant);
         LinearLayout.LayoutParams cclp = Ui.wrapWrap();
@@ -450,7 +467,10 @@ public class HomeScreen {
         section.addView(searchRow, srlp);
 
         LinearLayout searchBox = Ui.row(host);
-        searchBox.setBackground(Ui.rounded(p.surfaceContainer, Ui.dp(host, Ui.RADIUS_INPUT)));
+        searchBox.setBackground(Ui.cardFillStroke(p,
+                Theme.alpha(p.outlineVariant, 0.55f), Ui.dp(host, 1),
+                Ui.dp(host, Ui.RADIUS_INPUT)));
+        searchBox.setElevation(Ui.dp(host, 1f));
         searchBox.setPadding(Ui.dp(host, 12), 0, Ui.dp(host, 2), 0);
         searchBox.setClipToOutline(true);
         searchRow.addView(searchBox, new LinearLayout.LayoutParams(
@@ -841,17 +861,21 @@ public class HomeScreen {
         LinearLayout card = Ui.row(host);
         card.setGravity(Gravity.TOP);
         card.setPadding(Ui.dp(host, 13), Ui.dp(host, 12), Ui.dp(host, 12), Ui.dp(host, 12));
-        GradientDrawable bg = Ui.roundedStroke(p.surfaceLow,
-                Theme.alpha(p.outlineVariant, 0.6f), Ui.dp(host, 1), Ui.dp(host, 18));
+        GradientDrawable bg = Ui.cardFillStroke(p,
+                Theme.alpha(p.outlineVariant, 0.46f), Ui.dp(host, 1), Ui.dp(host, 18));
         card.setBackground(Ui.ripple(bg, p.ripple));
+        card.setElevation(Ui.dp(host, 1.5f));
         card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);
+        Motion.pressScale(card, 0.99f);
         card.setContentDescription(hit.book.displayTitle() + " " + hit.chapter.displayTitle());
         card.setOnClickListener(v -> host.openEditor(hit.book.id, hit.chapter.id));
 
         FrameLayout badge = new FrameLayout(host);
-        badge.setBackground(Ui.rounded(p.primaryContainer, Ui.dp(host, 12)));
+        badge.setBackground(Ui.gradient(p.primaryContainer,
+                Theme.blend(p.primaryContainer, p.primary, p.dark ? 0.14f : 0.10f),
+                Ui.dp(host, 12)));
         badge.addView(Widgets.icon(host, R.drawable.ic_description, p.onPrimaryContainer, 18),
                 new FrameLayout.LayoutParams(Ui.dp(host, 18), Ui.dp(host, 18), Gravity.CENTER));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(host, 38), Ui.dp(host, 38));
@@ -986,12 +1010,14 @@ public class HomeScreen {
         LinearLayout card = Ui.row(host);
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(Ui.dp(host, 14), Ui.dp(host, 12), Ui.dp(host, 8), Ui.dp(host, 12));
-        GradientDrawable content = Ui.roundedStroke(p.surfaceLow,
-                Theme.alpha(p.outlineVariant, 0.35f), Ui.dp(host, 1), Ui.dp(host, 18));
+        GradientDrawable content = Ui.cardFillStroke(p,
+                Theme.alpha(p.outlineVariant, 0.46f), Ui.dp(host, 1), Ui.dp(host, 18));
         card.setBackground(Ui.ripple(content, p.ripple));
+        card.setElevation(Ui.dp(host, 1.5f));
         card.setClipToOutline(true);
         card.setClickable(true);
         card.setFocusable(true);
+        Motion.pressScale(card, 0.99f);
         card.setContentDescription(book.displayTitle() + " · " + book.statusLabel()
                 + " · " + Ui.formatNumber(book.wordCount()) + " 字");
         if (gridMode) card.setMinimumHeight(Ui.dp(host, 128));

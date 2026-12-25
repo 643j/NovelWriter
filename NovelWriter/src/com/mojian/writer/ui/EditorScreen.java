@@ -871,7 +871,7 @@ public class EditorScreen {
 
     private void setFocusMode(boolean enabled) {
         focusMode = enabled;
-        boolean reduced = Motion.reduced(host);
+        boolean reduced = Motion.reduced(host, Motion.FEATURE_SCREEN_TRANSITIONS);
         if (enabled) {
             fadeBar(topBar, true, reduced);
             fadeBar(bottomCluster, true, reduced);

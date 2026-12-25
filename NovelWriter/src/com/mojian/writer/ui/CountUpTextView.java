@@ -50,7 +50,7 @@ public class CountUpTextView extends TextView {
         hasValue = true;
         cancelAnimator();
 
-        boolean shouldAnimate = animate && !Motion.reduced(getContext())
+        boolean shouldAnimate = animate && !Motion.reduced(getContext(), Motion.FEATURE_LIST_DATA)
                 && (first ? value > 0 : Math.abs(value - previousTarget) > LIVE_THRESHOLD);
         if (!shouldAnimate) {
             displayValue = value;

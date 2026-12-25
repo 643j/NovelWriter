@@ -54,6 +54,19 @@ public class Store {
     private static final String KEY_SHELF_FILTER_GENRE = "shelf_filter_genre";
     private static final String KEY_GOAL = "daily_goal";
     private static final String KEY_AUTOSAVE = "autosave";
+    private static final String KEY_ANIMATIONS = "animations_enabled";
+    // Order must match Motion.FEATURE_* constants.
+    private static final String[] MOTION_KEYS = {
+            "motion_screen_transitions",
+            "motion_tab_transitions",
+            "motion_overlays",
+            "motion_theme_transitions",
+            "motion_list_data",
+            "motion_cover_flight",
+            "motion_press_nav",
+            "motion_controls",
+            "motion_snackbar"
+    };
     private static final String KEY_LAST_BOOK = "last_book";
     private static final String KEY_LAST_CHAPTER = "last_chapter";
     private static final String KEY_SEEDED = "seeded";
@@ -490,6 +503,26 @@ public class Store {
 
     public boolean isAutoSave() { return prefs.getBoolean(KEY_AUTOSAVE, true); }
     public void setAutoSave(boolean enabled) { prefs.edit().putBoolean(KEY_AUTOSAVE, enabled).apply(); }
+
+    /** Global UI motion preference; false skips all decorative transitions. */
+    public boolean isAnimationsEnabled() { return prefs.getBoolean(KEY_ANIMATIONS, true); }
+    public void setAnimationsEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_ANIMATIONS, enabled).apply();
+    }
+
+    public boolean isMotionFeatureEnabled(int feature) {
+        if (feature < 0 || feature >= MOTION_KEYS.length) return true;
+        return prefs.getBoolean(MOTION_KEYS[feature], true);
+    }
+
+    public void setMotionFeatureEnabled(int feature, boolean enabled) {
+        if (feature < 0 || feature >= MOTION_KEYS.length) return;
+        prefs.edit().putBoolean(MOTION_KEYS[feature], enabled).apply();
+    }
+
+    public int getMotionFeatureCount() {
+        return MOTION_KEYS.length;
+    }
 
     // ------------------------------------------------------- Shelf preferences
 
@@ -961,6 +994,12 @@ public class Store {
             settings.put("paperStyle", getPaperStyle());
             settings.put("dailyGoal", getDailyGoal());
             settings.put("autoSave", isAutoSave());
+            settings.put("animationsEnabled", isAnimationsEnabled());
+            JSONObject motion = new JSONObject();
+            for (int i = 0; i < MOTION_KEYS.length; i++) {
+                motion.put(MOTION_KEYS[i], isMotionFeatureEnabled(i));
+            }
+            settings.put("motionFeatures", motion);
             root.put("settings", settings);
             if (getLastBookId() != null) root.put("lastBook", getLastBookId());
             if (getLastChapterId() != null) root.put("lastChapter", getLastChapterId());
@@ -1128,6 +1167,15 @@ public class Store {
             editor.putInt(KEY_PAPER, clampInt(settings.optInt("paperStyle", getPaperStyle()), 0, 3));
             editor.putInt(KEY_GOAL, clampInt(settings.optInt("dailyGoal", getDailyGoal()), 500, 5000));
             editor.putBoolean(KEY_AUTOSAVE, settings.optBoolean("autoSave", isAutoSave()));
+            editor.putBoolean(KEY_ANIMATIONS,
+                    settings.optBoolean("animationsEnabled", isAnimationsEnabled()));
+            JSONObject motion = settings.optJSONObject("motionFeatures");
+            if (motion != null) {
+                for (int i = 0; i < MOTION_KEYS.length; i++) {
+                    editor.putBoolean(MOTION_KEYS[i],
+                            motion.optBoolean(MOTION_KEYS[i], isMotionFeatureEnabled(i)));
+                }
+            }
         }
         String lastBookId = root.optString("lastBook", "");
         String lastChapterId = root.optString("lastChapter", "");

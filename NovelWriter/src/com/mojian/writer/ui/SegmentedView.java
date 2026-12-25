@@ -152,6 +152,7 @@ public class SegmentedView extends LinearLayout {
     }
 
     private boolean onSegmentTouch(View v, MotionEvent event) {
+        if (Motion.reduced(getContext(), Motion.FEATURE_CONTROLS)) return false;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 v.animate().cancel();
@@ -175,6 +176,7 @@ public class SegmentedView extends LinearLayout {
     }
 
     private void applyState(boolean animate) {
+        boolean doAnimate = animate && !Motion.reduced(getContext(), Motion.FEATURE_CONTROLS);
         for (int i = 0; i < labels.size(); i++) {
             boolean active = i == selected;
             labels.get(i).setTypeface(Ui.typeface("sans-serif", active ? 700 : 500));
@@ -183,7 +185,7 @@ public class SegmentedView extends LinearLayout {
             segments.get(i).setSelected(active);
         }
 
-        if (animate) {
+        if (doAnimate) {
             animateIndicator();
             animateColors();
         } else {
