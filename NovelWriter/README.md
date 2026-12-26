@@ -109,35 +109,64 @@
 
 ## 项目结构
 
+分层、存储版本与迁移流程详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+
 ```text
 NovelWriter/
 ├── AndroidManifest.xml       # 应用清单：包名、版本、入口 Activity
 ├── build.sh                  # 一键编译、D8、签名、验证并清理中间文件
+├── test.sh                   # 零依赖 JVM 安全网：迁移 fixture + 纯逻辑测试
 ├── README.md                 # 项目说明与构建文档
 ├── CHANGELOG.md              # 版本更新记录
 ├── .gitattributes            # 文本换行与二进制文件约定
 ├── .gitignore                # 构建产物、IDE、签名与日志忽略规则
 ├── docs/
+│   ├── ARCHITECTURE.md       # 分层边界、存储 schema 与迁移开发约定
 │   └── screenshots/          # 实际运行截图（含主题控件特写）
+├── tests/
+│   ├── fixtures/             # library v1 / stats v1 / backup v1 旧数据样例
+│   ├── support/org/json/     # 仅测试用的极简 org.json 兼容实现（不打包）
+│   └── java/                 # 存储迁移与 domain 规则测试
 ├── res/
 │   ├── drawable/             # 自绘矢量图标与启动图标前景
 │   ├── mipmap-anydpi-v26/    # 自适应启动图标
 │   └── values/               # 应用名、主题基础色
 └── src/com/mojian/writer/
     ├── MainActivity.java     # 单 Activity 路由、自适应壳层、主题转场、共享元素转场、Snackbar
-    ├── data/Store.java       # JSON 本地持久化、示例数据、统计、导出、偏好设置
-    ├── model/
-    │   ├── Book.java         # 作品、章节、大纲、设定素材、版本与连载状态
+    ├── model/                # 纯数据实体与稳定常量
+    │   ├── Book.java         # 作品、章节、大纲、设定素材、版本、连载状态与类型列表
     │   ├── Chapter.java      # 章节与字数统计缓存
     │   ├── OutlineScene.java # 大纲场景卡片
     │   ├── SettingItem.java  # 人物 / 地点 / 世界观 / 素材条目
-    │   └── BookVersion.java  # 章节历史版本快照
+    │   ├── BookVersion.java  # 章节历史版本快照
+    │   └── MotionFeature.java# 动效编号与持久化 key 的唯一来源
+    ├── domain/               # 无 Android / JSON 依赖的纯 Java 规则（可直接测试）
+    │   ├── ShelfQuery.java   # 书架筛选与排序
+    │   ├── EditHistory.java  # 撤销 / 重做合并窗口与步数上限
+    │   ├── WritingSession.java # 每日目标与跨午夜计数
+    │   ├── ManuscriptFormatter.java # 一键排版规范化
+    │   └── TextSearch.java   # 查找替换、大小写不敏感搜索与摘要
+    ├── data/
+    │   ├── Store.java        # 应用状态门面：作品 CRUD、统计查询、偏好/存储委托
+    │   ├── SettingsRepository.java # SharedPreferences 读取、写入与默认值
+    │   ├── PreferenceKeys.java     # 稳定的偏好文件名与 key 契约
+    │   ├── SettingsSnapshot.java   # 备份与偏好之间的值对象
+    │   ├── SettingLimits.java      # 偏好边界常量
+    │   ├── ExportRepository.java   # MediaStore / 文件导出与备份发现
+    │   └── storage/          # 版本化 JSON 编解码、迁移与原子文件 IO
+    │       ├── StorageSchema.java
+    │       ├── SchemaMigrator.java
+    │       ├── LibraryJsonCodec.java
+    │       ├── StatsJsonCodec.java
+    │       ├── BackupJsonCodec.java
+    │       └── AtomicFiles.java
     └── ui/
         ├── Theme.java        # Material 3 6 套主题配色（浅色 / 深色语义色）
-        ├── Ui.java           # dp / 字体 / 圆角 / Ripple / 时间格式等工具
+        ├── Ui.java           # dp / 字体 / 圆角 / Ripple / 时间与文件大小格式等工具
         ├── Motion.java       # 动效曲线、错峰入场、交叉淡入与无障碍降级
         ├── CountUpTextView.java  # 数字滚动文本（宽度锁定、按变化幅度决策）
-        ├── Widgets.java      # 卡片、按钮、输入框、对话框、底部面板、FAB
+        ├── Widgets.java      # 卡片、按钮、输入框、对话框、底部面板、FAB、分类视觉
+        ├── ChoiceGroup.java  # 单选标签网格 / 行，供作品表单复用
         ├── Typography.java   # 字号 / 行高 / 段距 / 缩进 / 字体与段落 Span
         ├── CoverView.java    # 程序化书封
         ├── RingProgressView.java
@@ -159,6 +188,7 @@ NovelWriter/
 
 ```bash
 cd NovelWriter
+./test.sh     # 零依赖 JVM 测试：旧数据 fixture、迁移、domain 规则
 ./build.sh
 # 或直接构建并交给 ARLinux 启动：
 ./build.sh --run
@@ -189,7 +219,8 @@ arlinux-app --apk "$PWD/build/app.apk"
 - 编译 / 目标 SDK：API 34
 - 最低 SDK：API 28（Android 9）
 - 依赖：仅 Android Framework，无 AndroidX / 第三方依赖
-- 本地数据：`files/library.json`、`files/stats.json`（均带自动 `.bak` 副本）、`SharedPreferences("mojian_prefs")`
+- 本地数据：`files/library.json`（schemaVersion 2）、`files/stats.json`（兼容扁平 stats schema 1，均带自动 `.bak` 副本）、`SharedPreferences("mojian_prefs")`
+- 备份格式：当前 `version 2`（含 `schemaVersion` / `statsSchemaVersion`），向下兼容 `version 1` 备份；旧字段布局保持不变
 - 权限：无网络权限、无存储权限（API 29+ 使用 MediaStore）
 
 ## 验证记录
@@ -205,6 +236,7 @@ arlinux-app --apk "$PWD/build/app.apk"
 - 1.3.0 验证：石墨浅色 / 深色、靛蓝深色等配色在设置、书架、统计、作品详情与编辑器中实际切换并持久化；石墨纸张在编辑器中正常显示；滑杆最大值滑块、窄屏目标卡两行说明、窄屏「继续创作」元信息、FAB 渐隐与 4 项纸张分段控件均验证无截断。
 - 1.4.0 验证：在 720dp（导航栏）与 393dp / 320dp（底部导航）下实际验证全文搜索与章节直达、关键词高亮、搜索时 FAB 隐藏、章节查找 / 定位 / 全部替换与撤销、复制与分享入口、每日目标进度条、目标达成提示、本次新增字数与跨页持久化、统计新增洞察、JSON 备份导出 / 本地备份列表 / 恢复确认与数据回填；并确认窄屏下查找面板、操作面板与备份选择面板无截断。
 - 1.5.0 验证：在 720dp、393dp 与 320dp 下实际验证书架排序（最近编辑 / 字数 / 创建时间 / 连载状态）与状态 / 类型筛选、复合类型标签保留；作品页工作台入口与四分支跳转；大纲场景新建、状态分组、章节关联与宽屏三栏 / 窄屏分组列表；人物与素材分类添加、编辑与筛选；版本保存、预览、恢复及恢复前自动备份；字号 15–22 / 行高 1.5–1.9 / 段距 / 首行缩进 / 字体切换；一键排版规范空行并撤销；全屏阅读预览在宋体 / 黑体、不同缩进与段距下正确渲染；并确认 320dp 下工作台页签、筛选工具栏、场景编辑面板、排版面板与 8 项操作菜单均无截断。
+- 维护性重构验证：`./test.sh` 覆盖 library v1 / stats v1 / backup v1 fixture 迁移、往返、未来版本拒绝、原子文件备份与 domain 规则；`./build.sh` 保持单 APK、零第三方依赖构建。
 
 ## 已知限制与后续方向
 - 当前为纯本地单机应用，不含账号、云同步与多端协作。

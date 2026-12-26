@@ -38,12 +38,15 @@ import android.widget.TextView;
 import com.mojian.writer.MainActivity;
 import com.mojian.writer.R;
 import com.mojian.writer.data.Store;
+import com.mojian.writer.domain.EditHistory;
+import com.mojian.writer.domain.ManuscriptFormatter;
+import com.mojian.writer.domain.TextSearch;
+import com.mojian.writer.domain.WritingSession;
 import com.mojian.writer.model.Book;
 import com.mojian.writer.model.Chapter;
 import com.mojian.writer.model.SettingItem;
 
 import java.time.LocalDate;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -119,20 +122,10 @@ public class EditorScreen {
     private boolean applyingTypographySpans;
     private boolean saveFailed;
 
-    private final ArrayDeque<String> undoStack = new ArrayDeque<>();
-    private final ArrayDeque<String> redoStack = new ArrayDeque<>();
-    private String lastSnapshotText = "";
-    private long lastSnapshotTime;
+    private EditHistory history;
     private boolean applyingHistory;
-
-    private final int sessionStartWords;
-    private int dayBaseWords;
-    private int dayBaseToday;
-    private LocalDate sessionDate;
-    private int sessionDelta;
-    private int currentToday;
+    private WritingSession writingSession;
     private boolean goalBarReady;
-    private boolean goalNotified;
     private int chapterIndex;
 
     public EditorScreen(MainActivity host, String bookId, String chapterId) {
@@ -157,21 +150,12 @@ public class EditorScreen {
 
         if (valid) {
             chapterIndex = book.chapters.indexOf(chapter);
-            lastSnapshotText = chapter.content == null ? "" : chapter.content;
-            lastSnapshotTime = SystemClock.uptimeMillis();
-            sessionDate = LocalDate.now();
-            sessionStartWords = chapter.wordCount();
-            dayBaseWords = sessionStartWords;
-            dayBaseToday = store.getDailyWords(sessionDate);
-            currentToday = dayBaseToday;
-            goalNotified = dayBaseToday >= Math.max(1, store.getDailyGoal());
+            history = new EditHistory(chapter.content, SystemClock.uptimeMillis());
+            writingSession = new WritingSession(store, LocalDate.now(), chapter.wordCount());
             store.setLastOpened(bookId, chapterId);
         } else {
-            sessionDate = LocalDate.now();
-            sessionStartWords = 0;
-            dayBaseWords = 0;
-            dayBaseToday = 0;
-            currentToday = 0;
+            history = new EditHistory("", 0);
+            writingSession = null;
         }
     }
 
@@ -395,25 +379,20 @@ public class EditorScreen {
         bodyEdit.setIncludeFontPadding(false);
         bodyEdit.setMinHeight(Ui.dp(host, 320));
         bodyEdit.setHighlightColor(Theme.alpha(editorAccent, 0.22f));
-        bodyEdit.setText(lastSnapshotText);
-        bodyEdit.setSelection(lastSnapshotText.length());
+        String initialText = history.baseline();
+        bodyEdit.setText(initialText);
+        bodyEdit.setSelection(initialText.length());
         bodyEdit.addTextChangedListener(new SimpleWatcher() {
             @Override public void afterTextChanged(Editable s) {
                 if (applyingTypographySpans) return;
                 String text = s == null ? "" : s.toString();
                 chapter.setContent(text);
                 refreshBodyParagraphSpans();
+                long now = SystemClock.uptimeMillis();
                 if (!applyingHistory) {
-                    long now = SystemClock.uptimeMillis();
-                    if (now - lastSnapshotTime > 700L) {
-                        pushUndoSnapshot(lastSnapshotText);
-                        redoStack.clear();
-                    }
-                    lastSnapshotText = text;
-                    lastSnapshotTime = now;
+                    history.onUserEdit(text, now);
                 } else {
-                    lastSnapshotText = text;
-                    lastSnapshotTime = SystemClock.uptimeMillis();
+                    history.resetBaseline(text, now);
                 }
                 updateWordCounts();
                 if (!applyingHistory) updateHistoryButtons();
@@ -676,12 +655,16 @@ public class EditorScreen {
     }
 
     private void updateWordCounts() {
-        if (bodyEdit == null || chapter == null) return;
-        rolloverDayIfNeeded();
+        if (bodyEdit == null || chapter == null || writingSession == null) return;
         int count = chapter.wordCount();
+        WritingSession.Update update = writingSession.update(count, LocalDate.now());
+        int sessionDelta = update.sessionDelta;
+        int currentToday = update.currentToday;
+        int goal = update.goal;
+        if (update.dayRolledOver) goalBarReady = false;
+
         int minutes = Math.max(1, (count + 299) / 300);
         if (wordCountText != null) wordCountText.setCount(count);
-        sessionDelta = count - sessionStartWords;
         if (count == 0) {
             if (readingTimeText != null) readingTimeText.setText("尚未开始");
             if (focusCount != null) {
@@ -704,10 +687,6 @@ public class EditorScreen {
                     + Ui.formatNumber(book.wordCount()) + " 字");
         }
 
-        currentToday = Math.max(0, dayBaseToday + (count - dayBaseWords));
-        store.setDailyWords(sessionDate, currentToday, false);
-
-        int goal = Math.max(1, store.getDailyGoal());
         float progress = Math.min(1f, currentToday / (float) goal);
         if (goalProgress != null) {
             if (!goalBarReady) {
@@ -724,24 +703,9 @@ public class EditorScreen {
                     + Ui.formatNumber(goal) + " 字");
             goalText.setTextColor(currentToday >= goal ? editorAccent : editorMuted);
         }
-        if (!goalNotified && dayBaseToday < goal && currentToday >= goal) {
-            goalNotified = true;
+        if (update.goalJustReached) {
             host.snack("今日目标已达成，继续保持！");
         }
-    }
-
-    /** Moves the daily counter across midnight without losing the previous day's words. */
-    private void rolloverDayIfNeeded() {
-        LocalDate today = LocalDate.now();
-        if (today.equals(sessionDate)) return;
-        store.setDailyWords(sessionDate, currentToday, true);
-        int count = chapter == null ? 0 : chapter.wordCount();
-        sessionDate = today;
-        dayBaseToday = store.getDailyWords(today);
-        dayBaseWords = count;
-        currentToday = dayBaseToday;
-        goalNotified = dayBaseToday >= Math.max(1, store.getDailyGoal());
-        goalBarReady = false;
     }
 
     private void setStatus(String base) {
@@ -752,52 +716,40 @@ public class EditorScreen {
         }
     }
 
-    private void pushUndoSnapshot(String snapshot) {
-        if (snapshot == null) return;
-        if (!undoStack.isEmpty() && snapshot.equals(undoStack.peek())) return;
-        undoStack.push(snapshot);
-        if (undoStack.size() > 100) undoStack.removeLast();
-    }
-
     private void updateHistoryButtons() {
         if (undoBtn != null) {
-            boolean canUndo = !undoStack.isEmpty();
+            boolean canUndo = history.canUndo();
             undoBtn.setEnabled(canUndo);
             undoBtn.setAlpha(canUndo ? 1f : 0.32f);
         }
         if (redoBtn != null) {
-            boolean canRedo = !redoStack.isEmpty();
+            boolean canRedo = history.canRedo();
             redoBtn.setEnabled(canRedo);
             redoBtn.setAlpha(canRedo ? 1f : 0.32f);
         }
     }
 
     private void performUndo() {
-        if (undoStack.isEmpty() || bodyEdit == null) return;
+        if (bodyEdit == null || !history.canUndo()) return;
         String current = bodyEdit.getText().toString();
-        String previous = undoStack.pop();
-        if (redoStack.isEmpty() || !current.equals(redoStack.peek())) redoStack.push(current);
-        if (redoStack.size() > 100) redoStack.removeLast();
+        String previous = history.undo(current, SystemClock.uptimeMillis());
+        if (previous == null) return;
         applyingHistory = true;
         bodyEdit.setText(previous);
         bodyEdit.setSelection(previous.length());
         applyingHistory = false;
-        lastSnapshotText = previous;
-        lastSnapshotTime = SystemClock.uptimeMillis();
         updateHistoryButtons();
     }
 
     private void performRedo() {
-        if (redoStack.isEmpty() || bodyEdit == null) return;
+        if (bodyEdit == null || !history.canRedo()) return;
         String current = bodyEdit.getText().toString();
-        String next = redoStack.pop();
-        pushUndoSnapshot(current);
+        String next = history.redo(current, SystemClock.uptimeMillis());
+        if (next == null) return;
         applyingHistory = true;
         bodyEdit.setText(next);
         bodyEdit.setSelection(next.length());
         applyingHistory = false;
-        lastSnapshotText = next;
-        lastSnapshotTime = SystemClock.uptimeMillis();
         updateHistoryButtons();
     }
 
@@ -1232,10 +1184,10 @@ public class EditorScreen {
                             + SettingItem.categoryLabel(item.category) + "，点击插入名称");
 
                     FrameLayout badge = new FrameLayout(host);
-                    badge.setBackground(Ui.rounded(refCategoryBg(item.category),
+                    badge.setBackground(Ui.rounded(Widgets.settingCategoryContainer(p, item.category),
                             Ui.dp(host, 10)));
-                    badge.addView(Widgets.icon(host, refCategoryIcon(item.category),
-                                    refCategoryFg(item.category), 18),
+                    badge.addView(Widgets.icon(host, Widgets.settingCategoryIcon(item.category),
+                                    Widgets.settingCategoryOnContainer(p, item.category), 18),
                             new FrameLayout.LayoutParams(Ui.dp(host, 18), Ui.dp(host, 18), Gravity.CENTER));
                     LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                             Ui.dp(host, 36), Ui.dp(host, 36));
@@ -1317,33 +1269,6 @@ public class EditorScreen {
         editable.replace(from, to, name);
         int cursor = Math.min(from + name.length(), editable.length());
         bodyEdit.setSelection(cursor);
-    }
-
-    private int refCategoryIcon(int category) {
-        switch (SettingItem.clampCategory(category)) {
-            case SettingItem.CATEGORY_LOCATION: return R.drawable.ic_place;
-            case SettingItem.CATEGORY_WORLD: return R.drawable.ic_public;
-            case SettingItem.CATEGORY_MATERIAL: return R.drawable.ic_folder;
-            default: return R.drawable.ic_person;
-        }
-    }
-
-    private int refCategoryBg(int category) {
-        switch (SettingItem.clampCategory(category)) {
-            case SettingItem.CATEGORY_LOCATION: return p.tertiaryContainer;
-            case SettingItem.CATEGORY_WORLD: return p.secondaryContainer;
-            case SettingItem.CATEGORY_MATERIAL: return p.surfaceHigh;
-            default: return p.primaryContainer;
-        }
-    }
-
-    private int refCategoryFg(int category) {
-        switch (SettingItem.clampCategory(category)) {
-            case SettingItem.CATEGORY_LOCATION: return p.onTertiaryContainer;
-            case SettingItem.CATEGORY_WORLD: return p.onSecondaryContainer;
-            case SettingItem.CATEGORY_MATERIAL: return p.onSurfaceVariant;
-            default: return p.onPrimaryContainer;
-        }
     }
 
     private void renameChapter() {
@@ -1518,7 +1443,7 @@ public class EditorScreen {
                 info.setTextColor(p.onSurfaceVariant);
                 return;
             }
-            int count = countOccurrences(bodyEdit.getText().toString(), find);
+            int count = TextSearch.countOccurrences(bodyEdit.getText().toString(), find);
             if (count == 0) {
                 info.setText("未找到匹配内容");
                 info.setTextColor(p.error);
@@ -1555,7 +1480,7 @@ public class EditorScreen {
                 return;
             }
             String body = bodyEdit.getText().toString();
-            int total = countOccurrences(body, find);
+            int total = TextSearch.countOccurrences(body, find);
             if (total == 0) {
                 info.setText("未找到匹配内容");
                 info.setTextColor(p.error);
@@ -1563,9 +1488,7 @@ public class EditorScreen {
             }
             int selectionEnd = bodyEdit.getSelectionEnd();
             if (selectionEnd < 0) selectionEnd = 0;
-            int idx = body.indexOf(find, Math.min(selectionEnd, body.length()));
-            if (idx < 0 && selectionEnd > 0) idx = body.indexOf(find, 0);
-            if (idx < 0) idx = body.indexOf(find);
+            int idx = TextSearch.nextMatch(body, find, selectionEnd);
             if (idx < 0) return;
             final int start = idx;
             final int length = find.length();
@@ -1586,7 +1509,7 @@ public class EditorScreen {
             }
             String replacement = replaceField.getText().toString();
             String current = bodyEdit.getText().toString();
-            int count = countOccurrences(current, find);
+            int count = TextSearch.countOccurrences(current, find);
             if (count == 0) {
                 info.setText("未找到匹配内容");
                 info.setTextColor(p.error);
@@ -1597,32 +1520,16 @@ public class EditorScreen {
                 info.setTextColor(p.onSurfaceVariant);
                 return;
             }
-            String next = current.replace(find, replacement);
-            pushUndoSnapshot(current);
-            redoStack.clear();
+            String next = TextSearch.replaceAllLiteral(current, find, replacement);
+            history.recordProgrammaticChange(current, next, SystemClock.uptimeMillis());
             applyingHistory = true;
             bodyEdit.setText(next);
             bodyEdit.setSelection(next.length());
             applyingHistory = false;
-            lastSnapshotText = next;
-            lastSnapshotTime = SystemClock.uptimeMillis();
             updateHistoryButtons();
             if (holder[0] != null) holder[0].dismiss();
             host.snack("已替换 " + count + " 处，可使用撤销恢复");
         });
-    }
-
-    private static int countOccurrences(String text, String needle) {
-        if (text == null || needle == null || needle.isEmpty()) return 0;
-        int count = 0;
-        int from = 0;
-        while (true) {
-            int idx = text.indexOf(needle, from);
-            if (idx < 0) break;
-            count++;
-            from = idx + needle.length();
-        }
-        return count;
     }
 
     private void showTypographySheet() {
@@ -1659,7 +1566,7 @@ public class EditorScreen {
         LinearLayout.LayoutParams sslp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 48));
         controls.addView(sizeSlider, sslp);
-        controls.addView(scaleLabels(Store.MIN_FONT_SIZE + " sp", Store.MAX_FONT_SIZE + " sp"), Ui.matchWrap());
+        controls.addView(Widgets.scaleLabels(host, p, Store.MIN_FONT_SIZE + " sp", Store.MAX_FONT_SIZE + " sp"), Ui.matchWrap());
 
         LinearLayout spacingRow = Ui.row(host);
         LinearLayout.LayoutParams splp = Ui.matchWrap();
@@ -1667,7 +1574,7 @@ public class EditorScreen {
         spacingRow.addView(Ui.text(host, "行高", 14, p.onSurface, 600),
                 Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         final int[] tenths = {Math.max(15, Math.min(19, Math.round(lineSpacing * 10f)))};
-        TextView spacingValue = Ui.text(host, formatTenths(tenths[0]), 13, p.primary, 700);
+        TextView spacingValue = Ui.text(host, Ui.formatTenths(tenths[0]), 13, p.primary, 700);
         spacingRow.addView(spacingValue);
         controls.addView(spacingRow, splp);
 
@@ -1675,16 +1582,16 @@ public class EditorScreen {
         lineSlider.setOnValueChangeListener((value, fromUser) -> {
             tenths[0] = value;
             lineSpacing = value / 10f;
-            spacingValue.setText(formatTenths(value));
-            lineSlider.setContentDescription("行高 " + formatTenths(value));
+            spacingValue.setText(Ui.formatTenths(value));
+            lineSlider.setContentDescription("行高 " + Ui.formatTenths(value));
             store.setLineSpacing(lineSpacing);
             applyTextFormatting();
         });
-        lineSlider.setContentDescription("行高 " + formatTenths(tenths[0]));
+        lineSlider.setContentDescription("行高 " + Ui.formatTenths(tenths[0]));
         LinearLayout.LayoutParams lslp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 48));
         controls.addView(lineSlider, lslp);
-        controls.addView(scaleLabels("1.5", "1.9"), Ui.matchWrap());
+        controls.addView(Widgets.scaleLabels(host, p, "1.5", "1.9"), Ui.matchWrap());
 
         TextView paragraphLabel = Widgets.sectionLabel(host, p, "段距");
         LinearLayout.LayoutParams plp = Ui.matchWrap();
@@ -1792,61 +1699,19 @@ public class EditorScreen {
     private void applyOneClickTypography() {
         if (bodyEdit == null) return;
         String raw = bodyEdit.getText().toString();
-        String normalized = normalizeManuscript(raw);
+        String normalized = ManuscriptFormatter.normalizeManuscript(raw);
         applyTextFormatting();
         if (!normalized.equals(raw)) {
-            pushUndoSnapshot(raw);
-            redoStack.clear();
+            history.recordProgrammaticChange(raw, normalized, SystemClock.uptimeMillis());
             applyingHistory = true;
             bodyEdit.setText(normalized);
             bodyEdit.setSelection(normalized.length());
             applyingHistory = false;
-            lastSnapshotText = normalized;
-            lastSnapshotTime = SystemClock.uptimeMillis();
             updateHistoryButtons();
             host.snack("已优化排版，可使用撤销恢复");
         } else {
             host.snack("已应用当前排版设置");
         }
-    }
-
-    /** Removes trailing spaces and leading/trailing blanks, and collapses 3+ blank lines. */
-    private static String normalizeManuscript(String text) {
-        if (text == null) return "";
-        String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
-        String[] lines = normalized.split("\n", -1);
-        List<String> cleaned = new ArrayList<>();
-        for (String line : lines) {
-            int end = line.length();
-            while (end > 0) {
-                char ch = line.charAt(end - 1);
-                if (ch == ' ' || ch == '\t' || ch == '\u3000') {
-                    end--;
-                } else {
-                    break;
-                }
-            }
-            cleaned.add(line.substring(0, end));
-        }
-        while (!cleaned.isEmpty() && cleaned.get(0).isEmpty()) cleaned.remove(0);
-        while (!cleaned.isEmpty() && cleaned.get(cleaned.size() - 1).isEmpty()) {
-            cleaned.remove(cleaned.size() - 1);
-        }
-        StringBuilder out = new StringBuilder();
-        int blanks = 0;
-        for (String line : cleaned) {
-            if (line.isEmpty()) {
-                blanks++;
-                continue;
-            }
-            if (out.length() > 0) {
-                out.append('\n');
-                if (blanks > 0) out.append('\n');
-            }
-            out.append(line);
-            blanks = 0;
-        }
-        return out.toString();
     }
 
     private void showReadingPreview() {
@@ -1949,18 +1814,6 @@ public class EditorScreen {
         dialog.show();
     }
 
-    private static String formatTenths(int value) {
-        return (value / 10) + "." + (value % 10);
-    }
-
-    private View scaleLabels(String minLabel, String maxLabel) {
-        LinearLayout row = Ui.row(host);
-        row.addView(Ui.text(host, minLabel, 11, p.onSurfaceVariant, 500));
-        row.addView(Ui.spacer(host));
-        row.addView(Ui.text(host, maxLabel, 11, p.onSurfaceVariant, 500));
-        return row;
-    }
-
     private void applyPaperColors() {
         resolveEditorColors();
         if (root != null) root.setBackgroundColor(editorBg);
@@ -1983,7 +1836,7 @@ public class EditorScreen {
         if (smallTitle != null) smallTitle.setTextColor(editorText);
         if (statusText != null && !saveFailed) statusText.setTextColor(editorMuted);
         if (goalText != null) goalText.setTextColor(
-                currentToday >= Math.max(1, store.getDailyGoal()) ? editorAccent : editorMuted);
+                (writingSession == null ? 0 : writingSession.currentToday()) >= Math.max(1, store.getDailyGoal()) ? editorAccent : editorMuted);
         if (wordCountText != null) wordCountText.setTextColor(editorAccent);
         if (readingTimeText != null) readingTimeText.setTextColor(editorMuted);
         if (focusCount != null) {

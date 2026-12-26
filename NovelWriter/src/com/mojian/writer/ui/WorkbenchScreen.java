@@ -23,11 +23,8 @@ import com.mojian.writer.model.Chapter;
 import com.mojian.writer.model.OutlineScene;
 import com.mojian.writer.model.SettingItem;
 
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
-import java.util.Locale;
 
 /** Per-book creative workbench: outline board, story bible and stats/versions. */
 public class WorkbenchScreen {
@@ -667,7 +664,8 @@ public class WorkbenchScreen {
                     : "添加" + SettingItem.categoryLabel(settingFilter);
             final int category = settingFilter >= 0 ? settingFilter : SettingItem.CATEGORY_CHARACTER;
             settingListContainer.addView(Widgets.emptyState(host, p,
-                    settingFilter < 0 ? R.drawable.ic_description : categoryIcon(settingFilter),
+                    settingFilter < 0 ? R.drawable.ic_description
+                            : Widgets.settingCategoryIcon(settingFilter),
                     title, msg, action, () -> showSettingEditor(null, category)));
             return;
         }
@@ -693,9 +691,10 @@ public class WorkbenchScreen {
         card.setOnClickListener(v -> showSettingEditor(item, item.category));
 
         FrameLayout badge = new FrameLayout(host);
-        badge.setBackground(Ui.rounded(categoryContainer(item.category), Ui.dp(host, 12)));
-        badge.addView(Widgets.icon(host, categoryIcon(item.category),
-                categoryOnContainer(item.category), 18),
+        badge.setBackground(Ui.rounded(
+                Widgets.settingCategoryContainer(p, item.category), Ui.dp(host, 12)));
+        badge.addView(Widgets.icon(host, Widgets.settingCategoryIcon(item.category),
+                Widgets.settingCategoryOnContainer(p, item.category), 18),
                 new FrameLayout.LayoutParams(Ui.dp(host, 18), Ui.dp(host, 18), Gravity.CENTER));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(Ui.dp(host, 40), Ui.dp(host, 40));
         blp.setMarginEnd(Ui.dp(host, 12));
@@ -713,7 +712,8 @@ public class WorkbenchScreen {
         top.addView(name, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView category = Widgets.chip(host, SettingItem.categoryLabel(item.category),
-                categoryContainer(item.category), categoryOnContainer(item.category));
+                Widgets.settingCategoryContainer(p, item.category),
+                Widgets.settingCategoryOnContainer(p, item.category));
         LinearLayout.LayoutParams clp = Ui.wrapWrap();
         clp.setMarginStart(Ui.dp(host, 8));
         top.addView(category, clp);
@@ -901,7 +901,7 @@ public class WorkbenchScreen {
         row3.addView(m6, l6);
         statsCard.addView(row3, r3lp);
 
-        TextView meta = Ui.text(host, "创建于 " + formatDate(book.createdAt)
+        TextView meta = Ui.text(host, "创建于 " + Ui.formatDate(book.createdAt)
                 + " · 最近更新 " + Ui.formatRelativeTime(book.updatedAt), 11, p.onSurfaceVariant, 500);
         LinearLayout.LayoutParams mlp = Ui.matchWrap();
         mlp.topMargin = Ui.dp(host, 12);
@@ -1077,7 +1077,7 @@ public class WorkbenchScreen {
         content.setPadding(Ui.dp(host, 22), Ui.dp(host, 4), Ui.dp(host, 22), Ui.dp(host, 20));
         content.addView(Ui.serif(host, version.displayTitle(), 20, p.onSurface, 700), Ui.matchWrap());
         TextView meta = Ui.text(host, version.displayNote() + " · "
-                + formatDateTime(version.createdAt) + " · "
+                + Ui.formatDateTime(version.createdAt) + " · "
                 + Ui.formatNumber(version.wordCount()) + " 字", 12, p.onSurfaceVariant, 500);
         LinearLayout.LayoutParams mlp = Ui.matchWrap();
         mlp.topMargin = Ui.dp(host, 4);
@@ -1222,38 +1222,4 @@ public class WorkbenchScreen {
         }
     }
 
-    private int categoryIcon(int category) {
-        switch (SettingItem.clampCategory(category)) {
-            case SettingItem.CATEGORY_LOCATION: return R.drawable.ic_place;
-            case SettingItem.CATEGORY_WORLD: return R.drawable.ic_public;
-            case SettingItem.CATEGORY_MATERIAL: return R.drawable.ic_folder;
-            default: return R.drawable.ic_person;
-        }
-    }
-
-    private int categoryContainer(int category) {
-        switch (SettingItem.clampCategory(category)) {
-            case SettingItem.CATEGORY_LOCATION: return p.tertiaryContainer;
-            case SettingItem.CATEGORY_WORLD: return p.secondaryContainer;
-            case SettingItem.CATEGORY_MATERIAL: return p.surfaceHigh;
-            default: return p.primaryContainer;
-        }
-    }
-
-    private int categoryOnContainer(int category) {
-        switch (SettingItem.clampCategory(category)) {
-            case SettingItem.CATEGORY_LOCATION: return p.onTertiaryContainer;
-            case SettingItem.CATEGORY_WORLD: return p.onSecondaryContainer;
-            case SettingItem.CATEGORY_MATERIAL: return p.onSurfaceVariant;
-            default: return p.onPrimaryContainer;
-        }
-    }
-
-    private static String formatDate(long millis) {
-        return new SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(new Date(millis));
-    }
-
-    private static String formatDateTime(long millis) {
-        return new SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(new Date(millis));
-    }
 }

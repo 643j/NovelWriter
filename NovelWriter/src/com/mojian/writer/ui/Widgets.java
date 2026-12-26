@@ -29,6 +29,7 @@ import android.widget.TextView;
 
 import com.mojian.writer.R;
 import com.mojian.writer.model.Book;
+import com.mojian.writer.model.SettingItem;
 
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -118,6 +119,45 @@ public final class Widgets {
         tv.setBackground(Ui.rounded(bg, Ui.dp(c, Ui.RADIUS_CHIP)));
         tv.setSingleLine(true);
         return tv;
+    }
+
+    /** Min/max captions below a slider, shared by editor and settings sheets. */
+    public static LinearLayout scaleLabels(Context c, Theme.Palette p,
+                                           String minLabel, String maxLabel) {
+        LinearLayout row = Ui.row(c);
+        row.addView(Ui.text(c, minLabel, 11, p.onSurfaceVariant, 500));
+        row.addView(Ui.spacer(c));
+        row.addView(Ui.text(c, maxLabel, 11, p.onSurfaceVariant, 500));
+        return row;
+    }
+
+    // ------------------------------------------------ Setting category visuals
+
+    public static int settingCategoryIcon(int category) {
+        switch (SettingItem.clampCategory(category)) {
+            case SettingItem.CATEGORY_LOCATION: return R.drawable.ic_place;
+            case SettingItem.CATEGORY_WORLD: return R.drawable.ic_public;
+            case SettingItem.CATEGORY_MATERIAL: return R.drawable.ic_folder;
+            default: return R.drawable.ic_person;
+        }
+    }
+
+    public static int settingCategoryContainer(Theme.Palette p, int category) {
+        switch (SettingItem.clampCategory(category)) {
+            case SettingItem.CATEGORY_LOCATION: return p.tertiaryContainer;
+            case SettingItem.CATEGORY_WORLD: return p.secondaryContainer;
+            case SettingItem.CATEGORY_MATERIAL: return p.surfaceHigh;
+            default: return p.primaryContainer;
+        }
+    }
+
+    public static int settingCategoryOnContainer(Theme.Palette p, int category) {
+        switch (SettingItem.clampCategory(category)) {
+            case SettingItem.CATEGORY_LOCATION: return p.onTertiaryContainer;
+            case SettingItem.CATEGORY_WORLD: return p.onSecondaryContainer;
+            case SettingItem.CATEGORY_MATERIAL: return p.onSurfaceVariant;
+            default: return p.onPrimaryContainer;
+        }
     }
 
     public static TextView bookStatusChip(Context c, Theme.Palette p, int status) {

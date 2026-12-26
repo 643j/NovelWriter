@@ -21,7 +21,6 @@ import com.mojian.writer.model.OutlineScene;
 
 /** Book detail: metadata plus the chapter list. */
 public class BookScreen {
-    private static final String[] GENRES = {"都市", "悬疑", "科幻", "奇幻", "言情", "治愈"};
 
     private final MainActivity host;
     private final Store store;
@@ -482,79 +481,24 @@ public class BookScreen {
         gllp.topMargin = Ui.dp(host, 16);
         content.addView(genreLabel, gllp);
 
-        final int[] selectedGenre = {-1};
-        for (int i = 0; i < GENRES.length; i++) {
-            if (GENRES[i].equals(book.genre)
-                    || (book.genre != null && book.genre.contains(GENRES[i]))) {
-                selectedGenre[0] = i;
+        int initialGenre = -1;
+        for (int i = 0; i < Book.GENRES.length; i++) {
+            if (Book.GENRES[i].equals(book.genre)
+                    || (book.genre != null && book.genre.contains(Book.GENRES[i]))) {
+                initialGenre = i;
                 break;
             }
         }
-        final boolean[] genreChanged = {false};
-        final TextView[] genreViews = new TextView[GENRES.length];
-        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
-            LinearLayout row = Ui.row(host);
-            LinearLayout.LayoutParams rlp = Ui.matchWrap();
-            rlp.topMargin = Ui.dp(host, 8);
-            for (int col = 0; col < 3; col++) {
-                final int idx = rowIndex * 3 + col;
-                TextView tv = Ui.text(host, GENRES[idx], 13, p.onSurfaceVariant, 600);
-                tv.setGravity(Gravity.CENTER);
-                tv.setPadding(Ui.dp(host, 8), Ui.dp(host, 10), Ui.dp(host, 8), Ui.dp(host, 10));
-                tv.setClickable(true);
-                tv.setFocusable(true);
-                tv.setOnClickListener(v -> {
-                    selectedGenre[0] = idx;
-                    genreChanged[0] = true;
-                    for (int k = 0; k < genreViews.length; k++) {
-                        styleGenre(genreViews[k], k == selectedGenre[0]);
-                    }
-                });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (col > 0) lp.setMarginStart(Ui.dp(host, 8));
-                row.addView(tv, lp);
-                genreViews[idx] = tv;
-            }
-            content.addView(row, rlp);
-        }
-        for (int i = 0; i < genreViews.length; i++) {
-            styleGenre(genreViews[i], i == selectedGenre[0]);
-        }
+        final ChoiceGroup genreChoice = ChoiceGroup.grid(host, p, content,
+                Book.GENRES, 3, 8, 8, initialGenre);
 
         TextView statusLabel = Widgets.sectionLabel(host, p, "连载状态");
         LinearLayout.LayoutParams stllp = Ui.matchWrap();
         stllp.topMargin = Ui.dp(host, 16);
         content.addView(statusLabel, stllp);
 
-        final int[] selectedStatus = {Book.clampStatus(book.status)};
-        final TextView[] statusViews = new TextView[Book.STATUS_LABELS.length];
-        LinearLayout statusRow = Ui.row(host);
-        LinearLayout.LayoutParams srlp = Ui.matchWrap();
-        srlp.topMargin = Ui.dp(host, 8);
-        for (int i = 0; i < Book.STATUS_LABELS.length; i++) {
-            final int idx = i;
-            TextView tv = Ui.text(host, Book.STATUS_LABELS[idx], 13, p.onSurfaceVariant, 600);
-            tv.setGravity(Gravity.CENTER);
-            tv.setPadding(Ui.dp(host, 6), Ui.dp(host, 10), Ui.dp(host, 6), Ui.dp(host, 10));
-            tv.setClickable(true);
-            tv.setFocusable(true);
-            tv.setOnClickListener(v -> {
-                selectedStatus[0] = idx;
-                for (int k = 0; k < statusViews.length; k++) {
-                    styleGenre(statusViews[k], k == selectedStatus[0]);
-                }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) lp.setMarginStart(Ui.dp(host, 8));
-            statusRow.addView(tv, lp);
-            statusViews[idx] = tv;
-        }
-        for (int i = 0; i < statusViews.length; i++) {
-            styleGenre(statusViews[i], i == selectedStatus[0]);
-        }
-        content.addView(statusRow, srlp);
+        final ChoiceGroup statusChoice = ChoiceGroup.row(host, p, content,
+                Book.STATUS_LABELS, 6, 8, Book.clampStatus(book.status));
 
         TextView descLabel = Widgets.sectionLabel(host, p, "一句话简介");
         LinearLayout.LayoutParams dllp = Ui.matchWrap();
@@ -589,20 +533,16 @@ public class BookScreen {
                 nameField.requestFocus();
                 return;
             }
-            String genre = !genreChanged[0] && book.genre != null && !book.genre.trim().isEmpty()
+            String genre = !genreChoice.isChanged() && book.genre != null
+                    && !book.genre.trim().isEmpty()
                     ? book.genre
-                    : (selectedGenre[0] >= 0 ? GENRES[selectedGenre[0]] : "其他");
+                    : (genreChoice.selectedIndex() >= 0
+                            ? Book.GENRES[genreChoice.selectedIndex()] : Book.DEFAULT_GENRE);
             store.updateBook(book, name, genre,
-                    descField.getText().toString().trim(), selectedStatus[0]);
+                    descField.getText().toString().trim(), statusChoice.selectedIndex());
             dialog.dismiss();
             host.refreshCurrent();
             host.snack("作品信息已更新");
         });
-    }
-
-    private void styleGenre(TextView tv, boolean selected) {
-        tv.setBackground(Ui.choiceBackground(host, p, selected, 12));
-        tv.setTextColor(selected ? p.onPrimaryContainer : p.onSurfaceVariant);
-        tv.setTypeface(Ui.typeface("sans-serif", selected ? 700 : 600));
     }
 }

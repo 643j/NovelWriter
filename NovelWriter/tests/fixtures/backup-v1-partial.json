@@ -1,0 +1,15 @@
+{
+  "format": "mojian-backup",
+  "version": 1,
+  "exportedAt": 1700002000000,
+  "books": [],
+  "stats": {
+    "2025-01-01": 0
+  },
+  "settings": {
+    "fontSize": 24,
+    "lineSpacing": 99.0,
+    "firstLineIndent": 1,
+    "dailyGoal": 99999
+  }
+}

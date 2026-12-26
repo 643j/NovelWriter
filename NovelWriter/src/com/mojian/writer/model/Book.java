@@ -10,6 +10,10 @@ public class Book {
     public static final int STATUS_PAUSED = 2;
     public static final String[] STATUS_LABELS = {"连载中", "已完结", "暂停中"};
 
+    /** Built-in genre choices offered when creating or editing a book. */
+    public static final String[] GENRES = {"都市", "悬疑", "科幻", "奇幻", "言情", "治愈"};
+    public static final String DEFAULT_GENRE = "其他";
+
     public String id;
     public String title;
     public String genre;

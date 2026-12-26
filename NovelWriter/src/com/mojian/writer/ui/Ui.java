@@ -362,6 +362,28 @@ public final class Ui {
         return new SimpleDateFormat("HH:mm", Locale.CHINA).format(new Date(millis));
     }
 
+    public static String formatDate(long millis) {
+        return new SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(new Date(millis));
+    }
+
+    public static String formatDateTime(long millis) {
+        return new SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(new Date(millis));
+    }
+
+    /** Formats tenths (for example 17 -> "1.7") for line-spacing controls. */
+    public static String formatTenths(int value) {
+        return (value / 10) + "." + (Math.abs(value) % 10);
+    }
+
+    public static String formatFileSize(long bytes) {
+        long safe = Math.max(0, bytes);
+        if (safe < 1024) return safe + " B";
+        if (safe < 1024 * 1024) {
+            return String.format(Locale.CHINA, "%.1f KB", safe / 1024f);
+        }
+        return String.format(Locale.CHINA, "%.1f MB", safe / (1024f * 1024f));
+    }
+
     public static String weekdayShort(LocalDate date) {
         DayOfWeek d = date.getDayOfWeek();
         switch (d) {

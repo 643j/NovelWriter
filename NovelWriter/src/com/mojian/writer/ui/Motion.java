@@ -12,6 +12,8 @@ import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 
+import com.mojian.writer.model.MotionFeature;
+
 /**
  * Shared motion language for the app: Material 3 emphasized curves, staggered
  * list entrances and small fade/slide transitions.
@@ -32,18 +34,19 @@ public final class Motion {
     public static final long FADE_DURATION_MS = 200L;
     public static final int MAX_STAGGER_STEPS = 8;
 
-    // Fine-grained categories controlled from Settings → 界面动效. Keep this
-    // order aligned with Store.MOTION_KEYS.
-    public static final int FEATURE_SCREEN_TRANSITIONS = 0;
-    public static final int FEATURE_TAB_TRANSITIONS = 1;
-    public static final int FEATURE_OVERLAYS = 2;
-    public static final int FEATURE_THEME_TRANSITIONS = 3;
-    public static final int FEATURE_LIST_DATA = 4;
-    public static final int FEATURE_COVER_FLIGHT = 5;
-    public static final int FEATURE_PRESS_NAV = 6;
-    public static final int FEATURE_CONTROLS = 7;
-    public static final int FEATURE_SNACKBAR = 8;
-    public static final int FEATURE_COUNT = 9;
+    // Fine-grained categories controlled from Settings → 界面动效. The
+    // identifiers and persistence keys share one source of truth in
+    // MotionFeature so adding a category cannot silently desynchronise prefs.
+    public static final int FEATURE_SCREEN_TRANSITIONS = MotionFeature.SCREEN_TRANSITIONS;
+    public static final int FEATURE_TAB_TRANSITIONS = MotionFeature.TAB_TRANSITIONS;
+    public static final int FEATURE_OVERLAYS = MotionFeature.OVERLAYS;
+    public static final int FEATURE_THEME_TRANSITIONS = MotionFeature.THEME_TRANSITIONS;
+    public static final int FEATURE_LIST_DATA = MotionFeature.LIST_DATA;
+    public static final int FEATURE_COVER_FLIGHT = MotionFeature.COVER_FLIGHT;
+    public static final int FEATURE_PRESS_NAV = MotionFeature.PRESS_NAV;
+    public static final int FEATURE_CONTROLS = MotionFeature.CONTROLS;
+    public static final int FEATURE_SNACKBAR = MotionFeature.SNACKBAR;
+    public static final int FEATURE_COUNT = MotionFeature.COUNT;
 
     private static volatile boolean animationsEnabled = true;
     private static final boolean[] featureEnabled = new boolean[FEATURE_COUNT];

@@ -24,6 +24,7 @@ import android.widget.TextView;
 import com.mojian.writer.MainActivity;
 import com.mojian.writer.R;
 import com.mojian.writer.data.Store;
+import com.mojian.writer.domain.TextSearch;
 import com.mojian.writer.model.Book;
 import com.mojian.writer.model.Chapter;
 
@@ -33,7 +34,6 @@ import java.util.Locale;
 
 /** Bookshelf / home destination. */
 public class HomeScreen {
-    private static final String[] GENRES = {"都市", "悬疑", "科幻", "奇幻", "言情", "治愈"};
     private static final long SEARCH_DEBOUNCE_MS = 160L;
     private static final int MAX_CHAPTER_HITS = 20;
 
@@ -575,7 +575,9 @@ public class HomeScreen {
         List<SearchHit> chapterHits = new ArrayList<>();
         int totalChapterHits = 0;
         for (Book b : visible) {
-            if (contains(b.title, q) || contains(b.genre, q) || contains(b.description, q)) {
+            if (TextSearch.containsIgnoreCase(b.title, q)
+                    || TextSearch.containsIgnoreCase(b.genre, q)
+                    || TextSearch.containsIgnoreCase(b.description, q)) {
                 bookHits.add(b);
             }
             for (Chapter c : b.chapters) {
@@ -928,39 +930,13 @@ public class HomeScreen {
     }
 
     private String chapterMatchSnippet(Chapter c, String q) {
-        int idx = indexOfIgnoreCase(c.content, q, 0);
-        if (idx >= 0) return contentSnippet(c.content, idx, q.length());
-        if (contains(c.title, q)) {
+        int idx = TextSearch.indexOfIgnoreCase(c.content, q, 0);
+        if (idx >= 0) return TextSearch.contentSnippet(c.content, idx, q.length());
+        if (TextSearch.containsIgnoreCase(c.title, q)) {
             String excerpt = c.excerpt(72);
             return excerpt.isEmpty() ? "章节标题匹配" : excerpt;
         }
         return null;
-    }
-
-    private static String contentSnippet(String content, int matchIndex, int matchLen) {
-        int start = Math.max(0, matchIndex - 24);
-        int end = Math.min(content.length(), matchIndex + matchLen + 56);
-        if (start > 0 && Character.isLowSurrogate(content.charAt(start))) start--;
-        if (end < content.length() && Character.isLowSurrogate(content.charAt(end))) end++;
-        String raw = content.substring(start, end);
-        StringBuilder sb = new StringBuilder(raw.length());
-        boolean pendingSpace = false;
-        for (int i = 0; i < raw.length(); i++) {
-            char ch = raw.charAt(i);
-            if (Character.isWhitespace(ch)) {
-                if (sb.length() > 0) pendingSpace = true;
-            } else {
-                if (pendingSpace) {
-                    sb.append(' ');
-                    pendingSpace = false;
-                }
-                sb.append(ch);
-            }
-        }
-        String snippet = sb.toString().trim();
-        if (start > 0) snippet = "…" + snippet;
-        if (end < content.length()) snippet = snippet + "…";
-        return snippet;
     }
 
     private SpannableString highlight(String text, String q, int accentColor) {
@@ -969,7 +945,7 @@ public class HomeScreen {
         if (q == null || q.isEmpty() || q.length() > value.length()) return sp;
         int from = 0;
         while (from <= value.length() - q.length()) {
-            int idx = indexOfIgnoreCase(value, q, from);
+            int idx = TextSearch.indexOfIgnoreCase(value, q, from);
             if (idx < 0) break;
             int end = idx + q.length();
             sp.setSpan(new ForegroundColorSpan(accentColor), idx, end,
@@ -979,19 +955,6 @@ public class HomeScreen {
             from = Math.max(end, idx + 1);
         }
         return sp;
-    }
-
-    private static int indexOfIgnoreCase(String text, String q, int from) {
-        if (text == null || q == null || q.isEmpty()) return -1;
-        int max = text.length() - q.length();
-        for (int i = Math.max(0, from); i <= max; i++) {
-            if (text.regionMatches(true, i, q, 0, q.length())) return i;
-        }
-        return -1;
-    }
-
-    private static boolean contains(String value, String q) {
-        return indexOfIgnoreCase(value, q, 0) >= 0;
     }
 
     private static final class SearchHit {
@@ -1129,70 +1092,16 @@ public class HomeScreen {
         gllp.topMargin = Ui.dp(host, 16);
         content.addView(genreLabel, gllp);
 
-        final int[] selectedGenre = {0};
-        final TextView[] genreViews = new TextView[GENRES.length];
-        for (int rowIndex = 0; rowIndex < 2; rowIndex++) {
-            LinearLayout row = Ui.row(host);
-            LinearLayout.LayoutParams rlp = Ui.matchWrap();
-            rlp.topMargin = Ui.dp(host, rowIndex == 0 ? 8 : 8);
-            for (int col = 0; col < 3; col++) {
-                final int idx = rowIndex * 3 + col;
-                TextView tv = Ui.text(host, GENRES[idx], 13, p.onSurfaceVariant, 600);
-                tv.setGravity(Gravity.CENTER);
-                tv.setPadding(Ui.dp(host, 8), Ui.dp(host, 10), Ui.dp(host, 8), Ui.dp(host, 10));
-                tv.setClickable(true);
-                tv.setFocusable(true);
-                tv.setOnClickListener(v -> {
-                    selectedGenre[0] = idx;
-                    for (int k = 0; k < genreViews.length; k++) {
-                        styleGenre(genreViews[k], k == selectedGenre[0]);
-                    }
-                });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (col > 0) lp.setMarginStart(Ui.dp(host, 8));
-                row.addView(tv, lp);
-                genreViews[idx] = tv;
-            }
-            content.addView(row, rlp);
-        }
-        for (int i = 0; i < genreViews.length; i++) {
-            styleGenre(genreViews[i], i == 0);
-        }
+        final ChoiceGroup genreChoice = ChoiceGroup.grid(host, p, content,
+                Book.GENRES, 3, 8, 8, 0);
 
         TextView statusLabel = Widgets.sectionLabel(host, p, "连载状态");
         LinearLayout.LayoutParams stllp = Ui.matchWrap();
         stllp.topMargin = Ui.dp(host, 16);
         content.addView(statusLabel, stllp);
 
-        final int[] selectedStatus = {Book.STATUS_ONGOING};
-        final TextView[] statusViews = new TextView[Book.STATUS_LABELS.length];
-        LinearLayout statusRow = Ui.row(host);
-        LinearLayout.LayoutParams srlp = Ui.matchWrap();
-        srlp.topMargin = Ui.dp(host, 8);
-        for (int i = 0; i < Book.STATUS_LABELS.length; i++) {
-            final int idx = i;
-            TextView tv = Ui.text(host, Book.STATUS_LABELS[idx], 13, p.onSurfaceVariant, 600);
-            tv.setGravity(Gravity.CENTER);
-            tv.setPadding(Ui.dp(host, 6), Ui.dp(host, 10), Ui.dp(host, 6), Ui.dp(host, 10));
-            tv.setClickable(true);
-            tv.setFocusable(true);
-            tv.setOnClickListener(v -> {
-                selectedStatus[0] = idx;
-                for (int k = 0; k < statusViews.length; k++) {
-                    styleGenre(statusViews[k], k == selectedStatus[0]);
-                }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) lp.setMarginStart(Ui.dp(host, 8));
-            statusRow.addView(tv, lp);
-            statusViews[idx] = tv;
-        }
-        for (int i = 0; i < statusViews.length; i++) {
-            styleGenre(statusViews[i], i == 0);
-        }
-        content.addView(statusRow, srlp);
+        final ChoiceGroup statusChoice = ChoiceGroup.row(host, p, content,
+                Book.STATUS_LABELS, 6, 8, Book.STATUS_ONGOING);
 
         TextView descLabel = Widgets.sectionLabel(host, p, "一句话简介");
         LinearLayout.LayoutParams dllp = Ui.matchWrap();
@@ -1226,9 +1135,9 @@ public class HomeScreen {
                 nameField.requestFocus();
                 return;
             }
-            String genre = GENRES[selectedGenre[0]];
+            String genre = Book.GENRES[genreChoice.selectedIndex()];
             String desc = descField.getText().toString().trim();
-            Book book = store.createBook(name, genre, desc, selectedStatus[0]);
+            Book book = store.createBook(name, genre, desc, statusChoice.selectedIndex());
             Chapter first = store.createChapter(book);
             // A brand-new book should always be visible when the user returns.
             sortMode = Store.SORT_EDITED;
@@ -1243,9 +1152,8 @@ public class HomeScreen {
         });
     }
 
+
     private void styleGenre(TextView tv, boolean selected) {
-        tv.setBackground(Ui.choiceBackground(host, p, selected, 12));
-        tv.setTextColor(selected ? p.onPrimaryContainer : p.onSurfaceVariant);
-        tv.setTypeface(Ui.typeface("sans-serif", selected ? 700 : 600));
+        ChoiceGroup.styleOption(host, p, tv, selected);
     }
 }

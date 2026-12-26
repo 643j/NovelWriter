@@ -1,84 +1,52 @@
 package com.mojian.writer.data;
 
-import android.content.ContentUris;
-import android.content.ContentValues;
 import android.content.Context;
-import android.content.SharedPreferences;
-import android.database.Cursor;
 import android.net.Uri;
-import android.os.Build;
-import android.os.Environment;
-import android.provider.MediaStore;
 
+import com.mojian.writer.data.storage.AtomicFiles;
+import com.mojian.writer.data.storage.BackupJsonCodec;
+import com.mojian.writer.data.storage.LibraryJsonCodec;
+import com.mojian.writer.data.storage.StatsJsonCodec;
+import com.mojian.writer.data.storage.StorageSchema;
+import com.mojian.writer.domain.ShelfQuery;
+import com.mojian.writer.domain.WritingSession;
 import com.mojian.writer.model.Book;
 import com.mojian.writer.model.BookVersion;
 import com.mojian.writer.model.Chapter;
 import com.mojian.writer.model.OutlineScene;
 import com.mojian.writer.model.SettingItem;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 
-/** Local-first storage for books, chapters, writing statistics and preferences. */
-public class Store {
-    private static final String PREFS = "mojian_prefs";
-    private static final String KEY_THEME = "theme_mode";
-    private static final String KEY_SCHEME = "color_scheme";
-    private static final String KEY_FONT_SIZE = "font_size";
-    private static final String KEY_LINE_SPACING = "line_spacing";
-    private static final String KEY_PARAGRAPH_SPACING = "paragraph_spacing";
-    private static final String KEY_FIRST_LINE_INDENT = "first_line_indent";
-    private static final String KEY_FONT_FAMILY = "font_family";
-    private static final String KEY_PAPER = "paper_style";
-    private static final String KEY_SHELF_SORT = "shelf_sort";
-    private static final String KEY_SHELF_FILTER_STATUS = "shelf_filter_status";
-    private static final String KEY_SHELF_FILTER_GENRE = "shelf_filter_genre";
-    private static final String KEY_GOAL = "daily_goal";
-    private static final String KEY_AUTOSAVE = "autosave";
-    private static final String KEY_ANIMATIONS = "animations_enabled";
-    // Order must match Motion.FEATURE_* constants.
-    private static final String[] MOTION_KEYS = {
-            "motion_screen_transitions",
-            "motion_tab_transitions",
-            "motion_overlays",
-            "motion_theme_transitions",
-            "motion_list_data",
-            "motion_cover_flight",
-            "motion_press_nav",
-            "motion_controls",
-            "motion_snackbar"
-    };
-    private static final String KEY_LAST_BOOK = "last_book";
-    private static final String KEY_LAST_CHAPTER = "last_chapter";
-    private static final String KEY_SEEDED = "seeded";
-
-    public static final int MIN_FONT_SIZE = 15;
-    public static final int MAX_FONT_SIZE = 22;
-    public static final float MIN_LINE_SPACING = 1.5f;
-    public static final float MAX_LINE_SPACING = 1.9f;
-    public static final int SORT_EDITED = 0;
-    public static final int SORT_WORDS = 1;
-    public static final int SORT_CREATED = 2;
-    public static final int SORT_STATUS = 3;
+/**
+ * Local-first storage facade for books, chapters, writing statistics,
+ * preferences, exports and backups.
+ *
+ * <p>Persistence details live behind the {@code data.storage} codecs,
+ * {@link SettingsRepository} and {@link ExportRepository}. This class keeps the
+ * state and mutation API used by the UI unchanged so screens stay decoupled
+ * from file formats and migration logic.</p>
+ */
+public class Store implements WritingSession.DailyStore {
+    public static final int MIN_FONT_SIZE = SettingLimits.MIN_FONT_SIZE;
+    public static final int MAX_FONT_SIZE = SettingLimits.MAX_FONT_SIZE;
+    public static final float MIN_LINE_SPACING = SettingLimits.MIN_LINE_SPACING;
+    public static final float MAX_LINE_SPACING = SettingLimits.MAX_LINE_SPACING;
+    public static final int SORT_EDITED = ShelfQuery.SORT_EDITED;
+    public static final int SORT_WORDS = ShelfQuery.SORT_WORDS;
+    public static final int SORT_CREATED = ShelfQuery.SORT_CREATED;
+    public static final int SORT_STATUS = ShelfQuery.SORT_STATUS;
     public static final String[] SORT_LABELS = {"最近编辑", "字数", "创建时间", "连载状态"};
     public static final String[] SORT_DESCRIPTIONS = {
             "按最近一次写作或修改时间排列",
@@ -88,23 +56,24 @@ public class Store {
     };
     private static final int MAX_VERSIONS_PER_BOOK = 50;
 
-    private final Context context;
-    private final SharedPreferences prefs;
+    private final SettingsRepository settings;
+    private final ExportRepository exports;
     private final File libraryFile;
     private final File statsFile;
     private final List<Book> books = new ArrayList<>();
     private final LinkedHashMap<String, Integer> dailyWords = new LinkedHashMap<>();
 
     public Store(Context context) {
-        this.context = context.getApplicationContext();
-        this.prefs = this.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        this.libraryFile = new File(this.context.getFilesDir(), "library.json");
-        this.statsFile = new File(this.context.getFilesDir(), "stats.json");
+        Context app = context.getApplicationContext();
+        this.settings = new SettingsRepository(app);
+        this.exports = new ExportRepository(app);
+        this.libraryFile = new File(app.getFilesDir(), StorageSchema.LIBRARY_FILE);
+        this.statsFile = new File(app.getFilesDir(), StorageSchema.STATS_FILE);
         loadLibrary();
         loadStats();
-        if (!prefs.getBoolean(KEY_SEEDED, false)) {
+        if (!settings.isSeeded()) {
             seedSampleData();
-            prefs.edit().putBoolean(KEY_SEEDED, true).apply();
+            settings.markSeeded();
             saveLibrary();
             saveStats();
         }
@@ -117,46 +86,12 @@ public class Store {
     }
 
     public List<Book> getBooksSorted() {
-        List<Book> copy = new ArrayList<>(books);
-        Collections.sort(copy, (a, b) -> Long.compare(b.updatedAt, a.updatedAt));
-        return copy;
+        return ShelfQuery.sortedByEdited(books);
     }
 
     /** Books on the shelf after applying the chosen status/genre filter and sort order. */
     public List<Book> getBooksFilteredSorted(int sortMode, int statusFilter, String genreFilter) {
-        List<Book> result = new ArrayList<>();
-        for (Book b : books) {
-            if (statusFilter >= 0 && b.status != statusFilter) continue;
-            if (genreFilter != null && !genreFilter.isEmpty()) {
-                String bookGenre = b.genre == null ? "其他" : b.genre;
-                // Sample books use compound labels like "悬疑 · 都市"; a genre
-                // filter should match any part of the label.
-                if (!bookGenre.equals(genreFilter) && !bookGenre.contains(genreFilter)) {
-                    continue;
-                }
-            }
-            result.add(b);
-        }
-        final int sort = clampInt(sortMode, SORT_EDITED, SORT_STATUS);
-        Collections.sort(result, (a, b) -> {
-            switch (sort) {
-                case SORT_WORDS: {
-                    int c = Integer.compare(b.wordCount(), a.wordCount());
-                    return c != 0 ? c : Long.compare(b.updatedAt, a.updatedAt);
-                }
-                case SORT_CREATED: {
-                    int c = Long.compare(b.createdAt, a.createdAt);
-                    return c != 0 ? c : b.displayTitle().compareTo(a.displayTitle());
-                }
-                case SORT_STATUS: {
-                    int c = Integer.compare(Book.clampStatus(a.status), Book.clampStatus(b.status));
-                    return c != 0 ? c : Long.compare(b.updatedAt, a.updatedAt);
-                }
-                default:
-                    return Long.compare(b.updatedAt, a.updatedAt);
-            }
-        });
-        return result;
+        return ShelfQuery.filteredSorted(books, sortMode, statusFilter, genreFilter);
     }
 
     public Book findBook(String id) {
@@ -176,7 +111,7 @@ public class Store {
     public Book createBook(String title, String genre, String description, int status) {
         long now = System.currentTimeMillis();
         Book b = new Book(UUID.randomUUID().toString(), title.trim(),
-                genre == null || genre.trim().isEmpty() ? "其他" : genre.trim(),
+                genre == null || genre.trim().isEmpty() ? Book.DEFAULT_GENRE : genre.trim(),
                 description == null ? "" : description.trim(),
                 books.size() % 6, now, now);
         b.status = Book.clampStatus(status);
@@ -191,7 +126,7 @@ public class Store {
 
     public void updateBook(Book book, String title, String genre, String description, int status) {
         book.title = title.trim();
-        book.genre = genre == null || genre.trim().isEmpty() ? "其他" : genre.trim();
+        book.genre = genre == null || genre.trim().isEmpty() ? Book.DEFAULT_GENRE : genre.trim();
         book.description = description == null ? "" : description.trim();
         book.status = Book.clampStatus(status);
         book.updatedAt = System.currentTimeMillis();
@@ -212,9 +147,7 @@ public class Store {
         Book target = findBook(bookId);
         if (target == null) return;
         books.remove(target);
-        if (bookId.equals(prefs.getString(KEY_LAST_BOOK, null))) {
-            prefs.edit().remove(KEY_LAST_BOOK).remove(KEY_LAST_CHAPTER).apply();
-        }
+        settings.removeLastOpenedIfBook(bookId);
         saveLibrary();
     }
 
@@ -227,9 +160,7 @@ public class Store {
                 break;
             }
         }
-        if (chapterId.equals(prefs.getString(KEY_LAST_CHAPTER, null))) {
-            prefs.edit().remove(KEY_LAST_CHAPTER).apply();
-        }
+        settings.removeLastChapterIf(chapterId);
         saveLibrary();
     }
 
@@ -360,18 +291,15 @@ public class Store {
     }
 
     public void setLastOpened(String bookId, String chapterId) {
-        SharedPreferences.Editor e = prefs.edit();
-        if (bookId != null) e.putString(KEY_LAST_BOOK, bookId);
-        if (chapterId != null) e.putString(KEY_LAST_CHAPTER, chapterId);
-        e.apply();
+        settings.setLastOpened(bookId, chapterId);
     }
 
     public String getLastBookId() {
-        return prefs.getString(KEY_LAST_BOOK, null);
+        return settings.getLastBookId();
     }
 
     public String getLastChapterId() {
-        return prefs.getString(KEY_LAST_CHAPTER, null);
+        return settings.getLastChapterId();
     }
 
     // ----------------------------------------------------------- Statistics
@@ -448,135 +376,76 @@ public class Store {
 
     // ------------------------------------------------------------- Settings
 
-    public int getThemeMode() { return prefs.getInt(KEY_THEME, 0); }
-    public void setThemeMode(int mode) { prefs.edit().putInt(KEY_THEME, mode).apply(); }
+    public int getThemeMode() { return settings.getThemeMode(); }
+    public void setThemeMode(int mode) { settings.setThemeMode(mode); }
 
-    public int getColorScheme() { return prefs.getInt(KEY_SCHEME, 0); }
-    public void setColorScheme(int scheme) { prefs.edit().putInt(KEY_SCHEME, scheme).apply(); }
+    public int getColorScheme() { return settings.getColorScheme(); }
+    public void setColorScheme(int scheme) { settings.setColorScheme(scheme); }
 
-    public int getFontSize() {
-        return clampInt(prefs.getInt(KEY_FONT_SIZE, 18), MIN_FONT_SIZE, MAX_FONT_SIZE);
-    }
+    public int getFontSize() { return settings.getFontSize(); }
+    public void setFontSize(int size) { settings.setFontSize(size); }
 
-    public void setFontSize(int size) {
-        prefs.edit().putInt(KEY_FONT_SIZE, clampInt(size, MIN_FONT_SIZE, MAX_FONT_SIZE)).apply();
-    }
+    public float getLineSpacing() { return settings.getLineSpacing(); }
+    public void setLineSpacing(float spacing) { settings.setLineSpacing(spacing); }
 
-    public float getLineSpacing() {
-        return clampFloat(prefs.getFloat(KEY_LINE_SPACING, 1.5f), MIN_LINE_SPACING, MAX_LINE_SPACING);
-    }
+    public int getParagraphSpacing() { return settings.getParagraphSpacing(); }
+    public void setParagraphSpacing(int mode) { settings.setParagraphSpacing(mode); }
 
-    public void setLineSpacing(float spacing) {
-        prefs.edit().putFloat(KEY_LINE_SPACING,
-                clampFloat(spacing, MIN_LINE_SPACING, MAX_LINE_SPACING)).apply();
-    }
+    public int getFirstLineIndent() { return settings.getFirstLineIndent(); }
+    public void setFirstLineIndent(int chars) { settings.setFirstLineIndent(chars); }
 
-    public int getParagraphSpacing() {
-        return clampInt(prefs.getInt(KEY_PARAGRAPH_SPACING, 1), 0, 2);
-    }
+    public int getFontFamily() { return settings.getFontFamily(); }
+    public void setFontFamily(int family) { settings.setFontFamily(family); }
 
-    public void setParagraphSpacing(int mode) {
-        prefs.edit().putInt(KEY_PARAGRAPH_SPACING, clampInt(mode, 0, 2)).apply();
-    }
+    public int getPaperStyle() { return settings.getPaperStyle(); }
+    public void setPaperStyle(int style) { settings.setPaperStyle(style); }
 
-    public int getFirstLineIndent() {
-        return prefs.getInt(KEY_FIRST_LINE_INDENT, 2) >= 2 ? 2 : 0;
-    }
+    public int getDailyGoal() { return settings.getDailyGoal(); }
+    public void setDailyGoal(int goal) { settings.setDailyGoal(goal); }
 
-    public void setFirstLineIndent(int chars) {
-        prefs.edit().putInt(KEY_FIRST_LINE_INDENT, chars >= 2 ? 2 : 0).apply();
-    }
-
-    public int getFontFamily() {
-        return clampInt(prefs.getInt(KEY_FONT_FAMILY, 0), 0, 3);
-    }
-
-    public void setFontFamily(int family) {
-        prefs.edit().putInt(KEY_FONT_FAMILY, clampInt(family, 0, 3)).apply();
-    }
-
-    public int getPaperStyle() { return prefs.getInt(KEY_PAPER, 0); }
-    public void setPaperStyle(int style) { prefs.edit().putInt(KEY_PAPER, style).apply(); }
-
-    public int getDailyGoal() { return prefs.getInt(KEY_GOAL, 1000); }
-    public void setDailyGoal(int goal) { prefs.edit().putInt(KEY_GOAL, goal).apply(); }
-
-    public boolean isAutoSave() { return prefs.getBoolean(KEY_AUTOSAVE, true); }
-    public void setAutoSave(boolean enabled) { prefs.edit().putBoolean(KEY_AUTOSAVE, enabled).apply(); }
+    public boolean isAutoSave() { return settings.isAutoSave(); }
+    public void setAutoSave(boolean enabled) { settings.setAutoSave(enabled); }
 
     /** Global UI motion preference; false skips all decorative transitions. */
-    public boolean isAnimationsEnabled() { return prefs.getBoolean(KEY_ANIMATIONS, true); }
-    public void setAnimationsEnabled(boolean enabled) {
-        prefs.edit().putBoolean(KEY_ANIMATIONS, enabled).apply();
-    }
+    public boolean isAnimationsEnabled() { return settings.isAnimationsEnabled(); }
+    public void setAnimationsEnabled(boolean enabled) { settings.setAnimationsEnabled(enabled); }
 
     public boolean isMotionFeatureEnabled(int feature) {
-        if (feature < 0 || feature >= MOTION_KEYS.length) return true;
-        return prefs.getBoolean(MOTION_KEYS[feature], true);
+        return settings.isMotionFeatureEnabled(feature);
     }
 
     public void setMotionFeatureEnabled(int feature, boolean enabled) {
-        if (feature < 0 || feature >= MOTION_KEYS.length) return;
-        prefs.edit().putBoolean(MOTION_KEYS[feature], enabled).apply();
+        settings.setMotionFeatureEnabled(feature, enabled);
     }
 
     public int getMotionFeatureCount() {
-        return MOTION_KEYS.length;
+        return settings.getMotionFeatureCount();
     }
 
     // ------------------------------------------------------- Shelf preferences
 
-    public int getShelfSort() {
-        return clampInt(prefs.getInt(KEY_SHELF_SORT, SORT_EDITED), SORT_EDITED, SORT_STATUS);
-    }
+    public int getShelfSort() { return settings.getShelfSort(); }
+    public void setShelfSort(int sort) { settings.setShelfSort(sort); }
 
-    public void setShelfSort(int sort) {
-        prefs.edit().putInt(KEY_SHELF_SORT, clampInt(sort, SORT_EDITED, SORT_STATUS)).apply();
-    }
+    public int getShelfFilterStatus() { return settings.getShelfFilterStatus(); }
+    public void setShelfFilterStatus(int status) { settings.setShelfFilterStatus(status); }
 
-    public int getShelfFilterStatus() {
-        int status = prefs.getInt(KEY_SHELF_FILTER_STATUS, -1);
-        return status >= 0 && status <= 2 ? status : -1;
-    }
-
-    public void setShelfFilterStatus(int status) {
-        prefs.edit().putInt(KEY_SHELF_FILTER_STATUS,
-                status >= 0 && status <= 2 ? status : -1).apply();
-    }
-
-    public String getShelfFilterGenre() {
-        String value = prefs.getString(KEY_SHELF_FILTER_GENRE, "");
-        return value == null ? "" : value;
-    }
-
-    public void setShelfFilterGenre(String genre) {
-        prefs.edit().putString(KEY_SHELF_FILTER_GENRE, genre == null ? "" : genre).apply();
-    }
+    public String getShelfFilterGenre() { return settings.getShelfFilterGenre(); }
+    public void setShelfFilterGenre(String genre) { settings.setShelfFilterGenre(genre); }
 
     public void clearAll() {
         books.clear();
         dailyWords.clear();
-        prefs.edit()
-                .remove(KEY_LAST_BOOK)
-                .remove(KEY_LAST_CHAPTER)
-                .putBoolean(KEY_SEEDED, true)
-                .apply();
+        settings.clearNavigationAndMarkSeeded();
         // "Clear all" must not leave an older copy behind in .bak/.tmp files.
-        deleteQuietly(libraryFile);
-        deleteQuietly(statsFile);
-        deleteQuietly(new File(libraryFile.getParentFile(), libraryFile.getName() + ".bak"));
-        deleteQuietly(new File(libraryFile.getParentFile(), libraryFile.getName() + ".tmp"));
-        deleteQuietly(new File(statsFile.getParentFile(), statsFile.getName() + ".bak"));
-        deleteQuietly(new File(statsFile.getParentFile(), statsFile.getName() + ".tmp"));
+        AtomicFiles.deleteQuietly(libraryFile);
+        AtomicFiles.deleteQuietly(statsFile);
+        AtomicFiles.deleteQuietly(AtomicFiles.backupOf(libraryFile));
+        AtomicFiles.deleteQuietly(AtomicFiles.tempOf(libraryFile));
+        AtomicFiles.deleteQuietly(AtomicFiles.backupOf(statsFile));
+        AtomicFiles.deleteQuietly(AtomicFiles.tempOf(statsFile));
         saveLibrary();
         saveStats();
-    }
-
-    private static void deleteQuietly(File file) {
-        if (file != null && file.exists()) {
-            //noinspection ResultOfMethodCallIgnored
-            file.delete();
-        }
     }
 
     /** Replaces the current library with the bundled demo novel and sample statistics. */
@@ -584,7 +453,7 @@ public class Store {
         books.clear();
         dailyWords.clear();
         seedSampleData();
-        prefs.edit().putBoolean(KEY_SEEDED, true).apply();
+        settings.markSeeded();
         saveLibrary();
         saveStats();
     }
@@ -598,82 +467,13 @@ public class Store {
     /** Same atomic library write as saveLibrary(), reporting whether it succeeded. */
     public boolean saveLibraryWithResult() {
         try {
-            JSONObject root = new JSONObject();
-            root.put("books", booksToJson());
-            writeText(libraryFile, root.toString());
+            JSONObject root = LibraryJsonCodec.encodeRoot(books);
+            AtomicFiles.writeText(libraryFile, root.toString());
             return true;
         } catch (Exception e) {
             e.printStackTrace();
             return false;
         }
-    }
-
-    private JSONArray booksToJson() throws Exception {
-        JSONArray arr = new JSONArray();
-        for (Book b : books) {
-            JSONObject bo = new JSONObject();
-            bo.put("id", b.id);
-            bo.put("title", b.title == null ? "" : b.title);
-            bo.put("genre", b.genre == null ? "" : b.genre);
-            bo.put("description", b.description == null ? "" : b.description);
-            bo.put("coverStyle", b.coverStyle);
-            bo.put("status", Book.clampStatus(b.status));
-            bo.put("createdAt", b.createdAt);
-            bo.put("updatedAt", b.updatedAt);
-            JSONArray chapters = new JSONArray();
-            for (Chapter c : b.chapters) {
-                JSONObject co = new JSONObject();
-                co.put("id", c.id);
-                co.put("title", c.title == null ? "" : c.title);
-                co.put("content", c.content == null ? "" : c.content);
-                co.put("createdAt", c.createdAt);
-                co.put("updatedAt", c.updatedAt);
-                chapters.put(co);
-            }
-            bo.put("chapters", chapters);
-
-            JSONArray outline = new JSONArray();
-            for (OutlineScene scene : b.outline) {
-                JSONObject so = new JSONObject();
-                so.put("id", scene.id);
-                so.put("title", scene.title == null ? "" : scene.title);
-                so.put("summary", scene.summary == null ? "" : scene.summary);
-                so.put("status", OutlineScene.clampStatus(scene.status));
-                so.put("chapterId", scene.chapterId == null ? "" : scene.chapterId);
-                so.put("createdAt", scene.createdAt);
-                so.put("updatedAt", scene.updatedAt);
-                outline.put(so);
-            }
-            bo.put("outline", outline);
-
-            JSONArray items = new JSONArray();
-            for (SettingItem item : b.settingItems) {
-                JSONObject io = new JSONObject();
-                io.put("id", item.id);
-                io.put("name", item.name == null ? "" : item.name);
-                io.put("description", item.description == null ? "" : item.description);
-                io.put("category", SettingItem.clampCategory(item.category));
-                io.put("createdAt", item.createdAt);
-                io.put("updatedAt", item.updatedAt);
-                items.put(io);
-            }
-            bo.put("settingItems", items);
-
-            JSONArray versions = new JSONArray();
-            for (BookVersion version : b.versions) {
-                JSONObject vo = new JSONObject();
-                vo.put("id", version.id);
-                vo.put("chapterId", version.chapterId == null ? "" : version.chapterId);
-                vo.put("chapterTitle", version.chapterTitle == null ? "" : version.chapterTitle);
-                vo.put("note", version.note == null ? "" : version.note);
-                vo.put("content", version.content == null ? "" : version.content);
-                vo.put("createdAt", version.createdAt);
-                versions.put(vo);
-            }
-            bo.put("versions", versions);
-            arr.put(bo);
-        }
-        return arr;
     }
 
     public void saveStats() {
@@ -683,208 +483,29 @@ public class Store {
     /** Same stats write as saveStats(), reporting whether it succeeded. */
     public boolean saveStatsWithResult() {
         try {
-            writeText(statsFile, statsToJson().toString());
+            JSONObject root = StatsJsonCodec.encode(dailyWords);
+            AtomicFiles.writeText(statsFile, root.toString());
             return true;
         } catch (Exception e) {
             e.printStackTrace();
             return false;
         }
-    }
-
-    private JSONObject statsToJson() throws Exception {
-        JSONObject root = new JSONObject();
-        for (Map.Entry<String, Integer> e : dailyWords.entrySet()) {
-            root.put(e.getKey(), e.getValue());
-        }
-        return root;
     }
 
     private void loadLibrary() {
-        if (!libraryFile.exists()) return;
-        if (loadLibraryFrom(libraryFile)) return;
-        // A torn or malformed write should never take the whole library down:
-        // fall back to the last known-good copy kept by writeText().
-        File backup = new File(libraryFile.getParentFile(), libraryFile.getName() + ".bak");
-        if (backup.exists()) loadLibraryFrom(backup);
-    }
-
-    private boolean loadLibraryFrom(File file) {
-        try {
-            String raw = readText(file);
-            if (raw == null || raw.trim().isEmpty()) return false;
-            JSONObject root = new JSONObject(raw);
-            JSONArray arr = root.optJSONArray("books");
-            if (arr == null) return false;
-            List<Book> parsed = parseBooks(arr);
+        List<Book> parsed = AtomicFiles.loadWithBackup(libraryFile, LibraryJsonCodec::decode);
+        if (parsed != null) {
             books.clear();
             books.addAll(parsed);
-            return true;
-        } catch (Exception e) {
-            e.printStackTrace();
-            return false;
         }
-    }
-
-    private List<Book> parseBooks(JSONArray arr) {
-        List<Book> parsed = new ArrayList<>();
-        if (arr == null) return parsed;
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject bo = arr.optJSONObject(i);
-            if (bo == null) continue;
-            Book b = new Book();
-            b.id = bo.optString("id", UUID.randomUUID().toString());
-            b.title = bo.optString("title", "未命名作品");
-            b.genre = bo.optString("genre", "其他");
-            b.description = bo.optString("description", "");
-            b.coverStyle = bo.optInt("coverStyle", i % 6);
-            b.status = Book.clampStatus(bo.optInt("status", Book.STATUS_ONGOING));
-            b.createdAt = bo.optLong("createdAt", System.currentTimeMillis());
-            b.updatedAt = bo.optLong("updatedAt", b.createdAt);
-
-            JSONArray chapters = bo.optJSONArray("chapters");
-            if (chapters != null) {
-                for (int j = 0; j < chapters.length(); j++) {
-                    JSONObject co = chapters.optJSONObject(j);
-                    if (co == null) continue;
-                    Chapter c = new Chapter();
-                    c.id = co.optString("id", UUID.randomUUID().toString());
-                    c.title = co.optString("title", "");
-                    c.content = co.optString("content", "");
-                    c.createdAt = co.optLong("createdAt", b.createdAt);
-                    c.updatedAt = co.optLong("updatedAt", c.createdAt);
-                    b.chapters.add(c);
-                }
-            }
-
-            JSONArray outline = bo.optJSONArray("outline");
-            if (outline != null) {
-                for (int j = 0; j < outline.length(); j++) {
-                    JSONObject so = outline.optJSONObject(j);
-                    if (so == null) continue;
-                    OutlineScene scene = new OutlineScene();
-                    scene.id = so.optString("id", UUID.randomUUID().toString());
-                    scene.title = so.optString("title", "");
-                    scene.summary = so.optString("summary", "");
-                    scene.status = OutlineScene.clampStatus(so.optInt("status", 0));
-                    String linked = so.optString("chapterId", "");
-                    scene.chapterId = linked.isEmpty() ? null : linked;
-                    scene.createdAt = so.optLong("createdAt", b.createdAt);
-                    scene.updatedAt = so.optLong("updatedAt", scene.createdAt);
-                    b.outline.add(scene);
-                }
-            }
-
-            JSONArray items = bo.optJSONArray("settingItems");
-            if (items != null) {
-                for (int j = 0; j < items.length(); j++) {
-                    JSONObject io = items.optJSONObject(j);
-                    if (io == null) continue;
-                    SettingItem item = new SettingItem();
-                    item.id = io.optString("id", UUID.randomUUID().toString());
-                    item.name = io.optString("name", "");
-                    item.description = io.optString("description", "");
-                    item.category = SettingItem.clampCategory(io.optInt("category", 0));
-                    item.createdAt = io.optLong("createdAt", b.createdAt);
-                    item.updatedAt = io.optLong("updatedAt", item.createdAt);
-                    b.settingItems.add(item);
-                }
-            }
-
-            JSONArray versions = bo.optJSONArray("versions");
-            if (versions != null) {
-                for (int j = 0; j < versions.length(); j++) {
-                    JSONObject vo = versions.optJSONObject(j);
-                    if (vo == null) continue;
-                    BookVersion version = new BookVersion();
-                    version.id = vo.optString("id", UUID.randomUUID().toString());
-                    version.chapterId = vo.optString("chapterId", "");
-                    version.chapterTitle = vo.optString("chapterTitle", "");
-                    version.note = vo.optString("note", "");
-                    version.content = vo.optString("content", "");
-                    version.createdAt = vo.optLong("createdAt", b.createdAt);
-                    b.versions.add(version);
-                }
-            }
-            parsed.add(b);
-        }
-        return parsed;
     }
 
     private void loadStats() {
-        if (!statsFile.exists()) return;
-        if (loadStatsFrom(statsFile)) return;
-        File backup = new File(statsFile.getParentFile(), statsFile.getName() + ".bak");
-        if (backup.exists()) loadStatsFrom(backup);
-    }
-
-    private boolean loadStatsFrom(File file) {
-        try {
-            String raw = readText(file);
-            if (raw == null || raw.trim().isEmpty()) return false;
-            LinkedHashMap<String, Integer> parsed = parseStats(new JSONObject(raw));
+        LinkedHashMap<String, Integer> parsed = AtomicFiles.loadWithBackup(
+                statsFile, StatsJsonCodec::decode);
+        if (parsed != null) {
             dailyWords.clear();
             dailyWords.putAll(parsed);
-            return true;
-        } catch (Exception e) {
-            e.printStackTrace();
-            return false;
-        }
-    }
-
-    private LinkedHashMap<String, Integer> parseStats(JSONObject root) {
-        LinkedHashMap<String, Integer> parsed = new LinkedHashMap<>();
-        if (root == null) return parsed;
-        JSONArray names = root.names();
-        if (names == null) return parsed;
-        for (int i = 0; i < names.length(); i++) {
-            String key = names.optString(i);
-            if (key != null && !key.isEmpty()) {
-                parsed.put(key, Math.max(0, root.optInt(key, 0)));
-            }
-        }
-        return parsed;
-    }
-
-    /**
-     * Writes via a same-directory temporary file and keeps the previous version
-     * as .bak. A crash mid-save therefore leaves either the old file or the new
-     * one intact instead of truncating library.json.
-     */
-    private static void writeText(File file, String text) throws IOException {
-        File parent = file.getParentFile();
-        if (parent != null && !parent.exists()) parent.mkdirs();
-        File temp = parent == null ? new File(file.getName() + ".tmp")
-                : new File(parent, file.getName() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(temp)) {
-            out.write(text.getBytes(StandardCharsets.UTF_8));
-            out.flush();
-            try {
-                out.getFD().sync();
-            } catch (IOException ignored) {
-                // Some virtual filesystems do not support fsync; the rename below
-                // still gives us atomic replacement.
-            }
-        }
-        File backup = parent == null ? new File(file.getName() + ".bak")
-                : new File(parent, file.getName() + ".bak");
-        if (file.exists()) {
-            if (backup.exists()) backup.delete();
-            if (!file.renameTo(backup)) backup = null;
-        }
-        if (!temp.renameTo(file)) {
-            if (backup != null && backup.exists() && !file.exists()) backup.renameTo(file);
-            temp.delete();
-            throw new IOException("无法写入 " + file.getName());
-        }
-    }
-
-    private static String readText(File file) throws IOException {
-        try (FileInputStream in = new FileInputStream(file);
-             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[8192];
-            int n;
-            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         }
     }
 
@@ -900,14 +521,15 @@ public class Store {
             appendBook(sb, b);
         }
         sb.append("\n\n—— 由 墨笺 导出 ——\n");
-        return exportText("墨笺作品_" + fileStamp() + ".txt", sb.toString());
+        return exports.exportText("墨笺作品_" + fileStamp() + ".txt", sb.toString());
     }
 
     public String exportBook(Book book) throws IOException {
         StringBuilder sb = new StringBuilder();
         appendBook(sb, book);
         sb.append("\n\n—— 由 墨笺 导出 ——\n");
-        return exportText(safeName(book.displayTitle()) + "_" + fileStamp() + ".txt", sb.toString());
+        return exports.exportText(safeName(book.displayTitle()) + "_" + fileStamp() + ".txt",
+                sb.toString());
     }
 
     public String exportChapter(Book book, Chapter chapter) throws IOException {
@@ -916,8 +538,8 @@ public class Store {
         sb.append(chapter.displayTitle()).append("\n\n");
         sb.append(chapter.content == null ? "" : chapter.content);
         sb.append("\n");
-        return exportText(safeName(book.displayTitle()) + "_" + safeName(chapter.displayTitle())
-                + "_" + fileStamp() + ".txt", sb.toString());
+        return exports.exportText(safeName(book.displayTitle()) + "_"
+                + safeName(chapter.displayTitle()) + "_" + fileStamp() + ".txt", sb.toString());
     }
 
     private static void appendBook(StringBuilder sb, Book book) {
@@ -940,71 +562,15 @@ public class Store {
         sb.append("\n");
     }
 
-    private String exportText(String filename, String content) throws IOException {
-        String name = filename;
-        if (!name.toLowerCase(Locale.ROOT).endsWith(".txt")) name += ".txt";
-        return exportFile(name, content, "text/plain");
-    }
-
-    private String exportFile(String filename, String content, String mimeType) throws IOException {
-        if (Build.VERSION.SDK_INT >= 29) {
-            ContentValues values = new ContentValues();
-            values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
-            values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
-            values.put(MediaStore.MediaColumns.RELATIVE_PATH,
-                    Environment.DIRECTORY_DOWNLOADS + "/墨笺");
-            Uri uri = context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-            if (uri == null) throw new IOException("无法在下载目录创建文件");
-            try (OutputStream out = context.getContentResolver().openOutputStream(uri)) {
-                if (out == null) throw new IOException("无法打开导出文件");
-                out.write(content.getBytes(StandardCharsets.UTF_8));
-                out.flush();
-            }
-            return "下载/墨笺/" + filename;
-        } else {
-            File base = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
-            if (base == null) base = context.getFilesDir();
-            File dir = new File(base, "墨笺");
-            if (!dir.exists() && !dir.mkdirs()) throw new IOException("无法创建导出目录");
-            File target = new File(dir, filename);
-            writeText(target, content);
-            return target.getAbsolutePath();
-        }
-    }
-
     // --------------------------------------------------------------- Backup
 
     /** Writes a complete JSON backup: library, statistics, preferences and route. */
     public String exportBackup() throws IOException {
         try {
-            JSONObject root = new JSONObject();
-            root.put("format", "mojian-backup");
-            root.put("version", 1);
-            root.put("exportedAt", System.currentTimeMillis());
-            root.put("books", booksToJson());
-            root.put("stats", statsToJson());
-            JSONObject settings = new JSONObject();
-            settings.put("themeMode", getThemeMode());
-            settings.put("colorScheme", getColorScheme());
-            settings.put("fontSize", getFontSize());
-            settings.put("lineSpacing", getLineSpacing());
-            settings.put("paragraphSpacing", getParagraphSpacing());
-            settings.put("firstLineIndent", getFirstLineIndent());
-            settings.put("fontFamily", getFontFamily());
-            settings.put("paperStyle", getPaperStyle());
-            settings.put("dailyGoal", getDailyGoal());
-            settings.put("autoSave", isAutoSave());
-            settings.put("animationsEnabled", isAnimationsEnabled());
-            JSONObject motion = new JSONObject();
-            for (int i = 0; i < MOTION_KEYS.length; i++) {
-                motion.put(MOTION_KEYS[i], isMotionFeatureEnabled(i));
-            }
-            settings.put("motionFeatures", motion);
-            root.put("settings", settings);
-            if (getLastBookId() != null) root.put("lastBook", getLastBookId());
-            if (getLastChapterId() != null) root.put("lastChapter", getLastChapterId());
-            return exportFile("墨笺备份_" + fileStamp() + ".json", root.toString(2),
-                    "application/json");
+            JSONObject root = BackupJsonCodec.encode(books, dailyWords, settings.snapshot(),
+                    settings.getLastBookId(), settings.getLastChapterId(),
+                    System.currentTimeMillis());
+            return exports.exportJson("墨笺备份_" + fileStamp() + ".json", root.toString(2));
         } catch (IOException e) {
             throw e;
         } catch (Exception e) {
@@ -1032,77 +598,17 @@ public class Store {
     /** Lists JSON backups from 下载/墨笺 (API 29+) or the app documents folder. */
     public List<BackupEntry> listBackups() {
         List<BackupEntry> result = new ArrayList<>();
-        if (Build.VERSION.SDK_INT >= 29) {
-            Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
-            String[] projection = new String[]{
-                    MediaStore.MediaColumns._ID,
-                    MediaStore.MediaColumns.DISPLAY_NAME,
-                    MediaStore.MediaColumns.DATE_MODIFIED,
-                    MediaStore.MediaColumns.SIZE
-            };
-            String selection = MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ? AND "
-                    + MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?";
-            String[] args = new String[]{
-                    "%" + Environment.DIRECTORY_DOWNLOADS + "/墨笺%", "%.json"
-            };
-            try (Cursor cursor = context.getContentResolver().query(collection, projection,
-                    selection, args, MediaStore.MediaColumns.DATE_MODIFIED + " DESC")) {
-                if (cursor != null) {
-                    int idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID);
-                    int nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME);
-                    int dateCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED);
-                    int sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE);
-                    while (cursor.moveToNext() && result.size() < 20) {
-                        long id = cursor.getLong(idCol);
-                        String name = cursor.getString(nameCol);
-                        if (name == null || !name.toLowerCase(Locale.ROOT).endsWith(".json")) continue;
-                        result.add(new BackupEntry(name, cursor.getLong(dateCol) * 1000L,
-                                cursor.getLong(sizeCol),
-                                ContentUris.withAppendedId(collection, id), null));
-                    }
-                }
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        } else {
-            File base = context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
-            if (base == null) base = context.getFilesDir();
-            File dir = new File(base, "墨笺");
-            File[] files = dir.listFiles((d, name) ->
-                    name != null && name.toLowerCase(Locale.ROOT).endsWith(".json"));
-            if (files != null) {
-                for (File f : files) {
-                    result.add(new BackupEntry(f.getName(), f.lastModified(), f.length(), null, f));
-                }
-            }
-            Collections.sort(result, (a, b) -> Long.compare(b.modifiedAt, a.modifiedAt));
+        for (ExportRepository.BackupFile file : exports.listBackups()) {
+            result.add(new BackupEntry(file.name, file.modifiedAt, file.size,
+                    file.uri, file.file));
         }
         return result;
     }
 
     public String readBackup(BackupEntry entry) throws IOException {
         if (entry == null) throw new IOException("备份不存在");
-        if (entry.uri != null) {
-            try (InputStream in = context.getContentResolver().openInputStream(entry.uri)) {
-                if (in == null) throw new IOException("无法打开备份文件");
-                return readStreamText(in);
-            }
-        }
-        if (entry.file != null) return readText(entry.file);
-        throw new IOException("无法读取备份文件");
-    }
-
-    private static String readStreamText(InputStream in) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buffer = new byte[8192];
-        int n;
-        int total = 0;
-        while ((n = in.read(buffer)) != -1) {
-            total += n;
-            if (total > 20 * 1024 * 1024) throw new IOException("备份文件超过 20 MB");
-            out.write(buffer, 0, n);
-        }
-        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        return exports.readBackup(new ExportRepository.BackupFile(
+                entry.name, entry.modifiedAt, entry.size, entry.uri, entry.file));
     }
 
     public static final class BackupInfo {
@@ -1123,13 +629,10 @@ public class Store {
 
     /** Validates a backup file without touching the live library. */
     public BackupInfo inspectBackup(String raw) throws IOException {
-        JSONObject root = parseBackupRoot(raw);
-        List<Book> parsedBooks = parseBooks(root.optJSONArray("books"));
+        BackupJsonCodec.Document doc = BackupJsonCodec.decode(raw, settings.snapshot());
         int chapters = 0;
-        for (Book b : parsedBooks) chapters += b.chapters.size();
-        JSONObject stats = root.optJSONObject("stats");
-        JSONArray names = stats == null ? null : stats.names();
-        return new BackupInfo(parsedBooks.size(), chapters, names == null ? 0 : names.length());
+        for (Book b : doc.books) chapters += b.chapters.size();
+        return new BackupInfo(doc.books.size(), chapters, doc.statsEntryCount);
     }
 
     /**
@@ -1137,97 +640,36 @@ public class Store {
      * exported backup. All parsing completes before live state is changed.
      */
     public String importBackup(String raw) throws IOException {
-        JSONObject root = parseBackupRoot(raw);
-        List<Book> parsedBooks = parseBooks(root.optJSONArray("books"));
-        LinkedHashMap<String, Integer> parsedStats = parseStats(root.optJSONObject("stats"));
+        BackupJsonCodec.Document doc = BackupJsonCodec.decode(raw, settings.snapshot());
 
         books.clear();
-        books.addAll(parsedBooks);
+        books.addAll(doc.books);
         dailyWords.clear();
-        dailyWords.putAll(parsedStats);
+        dailyWords.putAll(doc.stats);
 
-        JSONObject settings = root.optJSONObject("settings");
-        SharedPreferences.Editor editor = prefs.edit();
-        editor.putBoolean(KEY_SEEDED, true);
-        if (settings != null) {
-            editor.putInt(KEY_THEME, clampInt(settings.optInt("themeMode", getThemeMode()), 0, 2));
-            editor.putInt(KEY_SCHEME, clampInt(settings.optInt("colorScheme", getColorScheme()), 0, 5));
-            editor.putInt(KEY_FONT_SIZE, clampInt(settings.optInt("fontSize", getFontSize()),
-                    MIN_FONT_SIZE, MAX_FONT_SIZE));
-            float spacing = (float) settings.optDouble("lineSpacing", getLineSpacing());
-            if (Float.isNaN(spacing)) spacing = 1.5f;
-            editor.putFloat(KEY_LINE_SPACING,
-                    clampFloat(spacing, MIN_LINE_SPACING, MAX_LINE_SPACING));
-            editor.putInt(KEY_PARAGRAPH_SPACING,
-                    clampInt(settings.optInt("paragraphSpacing", getParagraphSpacing()), 0, 2));
-            editor.putInt(KEY_FIRST_LINE_INDENT,
-                    settings.optInt("firstLineIndent", getFirstLineIndent()) >= 2 ? 2 : 0);
-            editor.putInt(KEY_FONT_FAMILY,
-                    clampInt(settings.optInt("fontFamily", getFontFamily()), 0, 3));
-            editor.putInt(KEY_PAPER, clampInt(settings.optInt("paperStyle", getPaperStyle()), 0, 3));
-            editor.putInt(KEY_GOAL, clampInt(settings.optInt("dailyGoal", getDailyGoal()), 500, 5000));
-            editor.putBoolean(KEY_AUTOSAVE, settings.optBoolean("autoSave", isAutoSave()));
-            editor.putBoolean(KEY_ANIMATIONS,
-                    settings.optBoolean("animationsEnabled", isAnimationsEnabled()));
-            JSONObject motion = settings.optJSONObject("motionFeatures");
-            if (motion != null) {
-                for (int i = 0; i < MOTION_KEYS.length; i++) {
-                    editor.putBoolean(MOTION_KEYS[i],
-                            motion.optBoolean(MOTION_KEYS[i], isMotionFeatureEnabled(i)));
-                }
-            }
-        }
-        String lastBookId = root.optString("lastBook", "");
-        String lastChapterId = root.optString("lastChapter", "");
-        Book foundBook = findBook(lastBookId);
-        Chapter foundChapter = foundBook == null ? null : foundBook.findChapter(lastChapterId);
+        Book foundBook = findBook(doc.lastBook);
+        Chapter foundChapter = foundBook == null ? null : foundBook.findChapter(doc.lastChapter);
+        String routeBook = null;
+        String routeChapter = null;
         if (foundBook != null && foundChapter != null) {
-            editor.putString(KEY_LAST_BOOK, foundBook.id);
-            editor.putString(KEY_LAST_CHAPTER, foundChapter.id);
+            routeBook = foundBook.id;
+            routeChapter = foundChapter.id;
         } else if (foundBook != null && !foundBook.chapters.isEmpty()) {
             Chapter fallback = foundBook.latestChapter();
-            editor.putString(KEY_LAST_BOOK, foundBook.id);
-            editor.putString(KEY_LAST_CHAPTER, fallback == null ? null : fallback.id);
-        } else {
-            editor.remove(KEY_LAST_BOOK);
-            editor.remove(KEY_LAST_CHAPTER);
+            routeBook = foundBook.id;
+            routeChapter = fallback == null ? null : fallback.id;
         }
-        editor.apply();
+        settings.applyBackup(doc.settings, routeBook, routeChapter);
         saveLibrary();
         saveStats();
 
         int chapters = 0;
         for (Book b : books) chapters += b.chapters.size();
-        return books.size() + " 部作品、" + chapters + " 个章节、" + dailyWords.size() + " 天记录";
+        return books.size() + " 部作品、" + chapters + " 个章节、"
+                + dailyWords.size() + " 天记录";
     }
 
-    private static JSONObject parseBackupRoot(String raw) throws IOException {
-        if (raw == null || raw.trim().isEmpty()) throw new IOException("备份文件为空");
-        try {
-            JSONObject root = new JSONObject(raw);
-            String format = root.optString("format", "");
-            if (!format.isEmpty() && !"mojian-backup".equals(format)) {
-                throw new IOException("不是墨笺备份文件");
-            }
-            if (root.optJSONArray("books") == null) {
-                throw new IOException("备份中缺少作品数据");
-            }
-            return root;
-        } catch (IOException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IOException("备份文件不是有效的 JSON");
-        }
-    }
-
-    private static int clampInt(int value, int min, int max) {
-        return Math.max(min, Math.min(max, value));
-    }
-
-    private static float clampFloat(float value, float min, float max) {
-        return Math.max(min, Math.min(max, value));
-    }
-
+    // --------------------------------------------------------------- Helpers
 
     private static String safeName(String raw) {
         if (raw == null) return "未命名";
@@ -1342,9 +784,6 @@ public class Store {
             dailyWords.put(dateKey(today.minusDays(6 - i)), seededWeek[i]);
         }
 
-        prefs.edit()
-                .putString(KEY_LAST_BOOK, b1.id)
-                .putString(KEY_LAST_CHAPTER, b1.chapters.get(2).id)
-                .apply();
+        settings.setLastOpened(b1.id, b1.chapters.get(2).id);
     }
 }

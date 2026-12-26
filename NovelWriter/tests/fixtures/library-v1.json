@@ -1,0 +1,76 @@
+{
+  "books": [
+    {
+      "id": "legacy-book-1",
+      "title": "旧日手记",
+      "genre": "悬疑 · 都市",
+      "description": "旧格式作品",
+      "coverStyle": 2,
+      "status": 1,
+      "createdAt": 1700000000000,
+      "updatedAt": 1700003600000,
+      "chapters": [
+        {
+          "id": "legacy-ch-1",
+          "title": "第一章 雨夜",
+          "content": "雨夜里，\n旧港的灯亮了。",
+          "createdAt": 1700000001000,
+          "updatedAt": 1700000300000
+        },
+        {
+          "id": "legacy-ch-2",
+          "title": "",
+          "content": "",
+          "createdAt": 1700000301000,
+          "updatedAt": 1700000301000
+        }
+      ],
+      "outline": [
+        {
+          "id": "legacy-scene-1",
+          "title": "开场",
+          "summary": "雨夜来信",
+          "status": 1,
+          "chapterId": "legacy-ch-1",
+          "createdAt": 1700000002000,
+          "updatedAt": 1700000003000
+        },
+        {
+          "id": "legacy-scene-2",
+          "title": "未关联场景",
+          "summary": "",
+          "status": 0,
+          "chapterId": "",
+          "createdAt": 1700000004000,
+          "updatedAt": 1700000004000
+        }
+      ],
+      "settingItems": [
+        {
+          "id": "legacy-item-1",
+          "name": "林夏",
+          "description": "记者，主角",
+          "category": 0,
+          "createdAt": 1700000005000,
+          "updatedAt": 1700000006000
+        }
+      ],
+      "versions": [
+        {
+          "id": "legacy-ver-1",
+          "chapterId": "legacy-ch-1",
+          "chapterTitle": "第一章 雨夜",
+          "note": "初稿",
+          "content": "旧版本正文",
+          "createdAt": 1700000100000
+        }
+      ]
+    },
+    {
+      "id": "legacy-book-2",
+      "title": "无章之书",
+      "createdAt": 1700000200000,
+      "updatedAt": 1700000200000
+    }
+  ]
+}

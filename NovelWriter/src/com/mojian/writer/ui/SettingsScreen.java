@@ -430,7 +430,7 @@ public class SettingsScreen {
         SliderView sizeSlider = new SliderView(host, p, Store.MIN_FONT_SIZE,
                 Store.MAX_FONT_SIZE, 1, draftFontSize);
         addSlider(card, sizeSlider);
-        card.addView(sliderScaleLabels(Store.MIN_FONT_SIZE + " sp",
+        card.addView(Widgets.scaleLabels(host, p, Store.MIN_FONT_SIZE + " sp",
                 Store.MAX_FONT_SIZE + " sp"), Ui.matchWrap());
         sizeSlider.setContentDescription("字号 " + draftFontSize + " sp");
         sizeSlider.setOnValueChangeListener((value, fromUser) -> {
@@ -446,17 +446,17 @@ public class SettingsScreen {
         final int[] currentTenths = {Math.max(minTenths,
                 Math.min(maxTenths, Math.round(draftLineSpacing * 10f)))};
         final TextView lineValue = addSliderHeader(card, "行高",
-                formatTenths(currentTenths[0]), 16);
+                Ui.formatTenths(currentTenths[0]), 16);
         SliderView lineSlider = new SliderView(host, p, minTenths, maxTenths, 1,
                 currentTenths[0]);
         addSlider(card, lineSlider);
-        card.addView(sliderScaleLabels(formatTenths(minTenths),
-                formatTenths(maxTenths)), Ui.matchWrap());
-        lineSlider.setContentDescription("行高 " + formatTenths(currentTenths[0]));
+        card.addView(Widgets.scaleLabels(host, p, Ui.formatTenths(minTenths),
+                Ui.formatTenths(maxTenths)), Ui.matchWrap());
+        lineSlider.setContentDescription("行高 " + Ui.formatTenths(currentTenths[0]));
         lineSlider.setOnValueChangeListener((value, fromUser) -> {
             draftLineSpacing = value / 10f;
-            lineValue.setText(formatTenths(value));
-            lineSlider.setContentDescription("行高 " + formatTenths(value));
+            lineValue.setText(Ui.formatTenths(value));
+            lineSlider.setContentDescription("行高 " + Ui.formatTenths(value));
             store.setLineSpacing(draftLineSpacing);
             refreshPreview();
         });
@@ -726,7 +726,7 @@ public class SettingsScreen {
 
         SliderView goalSlider = new SliderView(host, p, 500, 5000, 100, goal[0]);
         addSlider(goalCard, goalSlider);
-        goalCard.addView(sliderScaleLabels("500 字", "5,000 字"), Ui.matchWrap());
+        goalCard.addView(Widgets.scaleLabels(host, p, "500 字", "5,000 字"), Ui.matchWrap());
         goalSlider.setContentDescription("每日目标 " + Ui.formatNumber(goal[0]) + " 字");
         goalSlider.setOnValueChangeListener((value, fromUser) -> {
             goal[0] = value;
@@ -996,18 +996,6 @@ public class SettingsScreen {
                 ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(host, 48));
         lp.topMargin = Ui.dp(host, 2);
         card.addView(slider, lp);
-    }
-
-    private View sliderScaleLabels(String minLabel, String maxLabel) {
-        LinearLayout row = Ui.row(host);
-        row.addView(Ui.text(host, minLabel, 11f, p.onSurfaceVariant, 500));
-        row.addView(Ui.spacer(host));
-        row.addView(Ui.text(host, maxLabel, 11f, p.onSurfaceVariant, 500));
-        return row;
-    }
-
-    private static String formatTenths(int tenths) {
-        return (tenths / 10) + "." + (Math.abs(tenths) % 10);
     }
 
     /** M3 outlined dropdown field (52dp touch height) opening a selection sheet. */

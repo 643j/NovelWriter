@@ -25,6 +25,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.mojian.writer.data.Store;
+import com.mojian.writer.data.storage.AtomicFiles;
+import com.mojian.writer.data.storage.StorageSchema;
 import com.mojian.writer.model.Book;
 import com.mojian.writer.model.Chapter;
 import com.mojian.writer.ui.BookScreen;
@@ -39,10 +41,8 @@ import com.mojian.writer.ui.Ui;
 import com.mojian.writer.ui.Widgets;
 import com.mojian.writer.ui.WorkbenchScreen;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
@@ -244,16 +244,7 @@ public class MainActivity extends Activity {
     private String readBackupText(Uri uri) throws IOException {
         try (InputStream in = getContentResolver().openInputStream(uri)) {
             if (in == null) throw new IOException("无法打开所选文件");
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int n;
-            int total = 0;
-            while ((n = in.read(buffer)) != -1) {
-                total += n;
-                if (total > 20 * 1024 * 1024) throw new IOException("备份文件超过 20 MB");
-                out.write(buffer, 0, n);
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+            return AtomicFiles.readText(in, StorageSchema.MAX_BACKUP_BYTES);
         }
     }
 
@@ -724,7 +715,7 @@ public class MainActivity extends Activity {
             name.setSingleLine(true);
             name.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
             TextView meta = Ui.text(this, Ui.formatRelativeTime(entry.modifiedAt) + " · "
-                    + formatFileSize(entry.size), 11, p.onSurfaceVariant, 500);
+                    + Ui.formatFileSize(entry.size), 11, p.onSurfaceVariant, 500);
             LinearLayout.LayoutParams mlp = Ui.wrapWrap();
             mlp.topMargin = Ui.dp(this, 2);
             texts.addView(name, Ui.matchWrap());
@@ -761,15 +752,6 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             snack("读取备份失败：" + safeMessage(e));
         }
-    }
-
-    private static String formatFileSize(long bytes) {
-        long safe = Math.max(0, bytes);
-        if (safe < 1024) return safe + " B";
-        if (safe < 1024 * 1024) {
-            return String.format(java.util.Locale.CHINA, "%.1f KB", safe / 1024f);
-        }
-        return String.format(java.util.Locale.CHINA, "%.1f MB", safe / (1024f * 1024f));
     }
 
     public void openBook(String bookId) {

@@ -1,0 +1,81 @@
+{
+  "format": "mojian-backup",
+  "version": 1,
+  "exportedAt": 1700001000000,
+  "books": [
+    {
+      "id": "backup-book-1",
+      "title": "备份之书",
+      "genre": "科幻",
+      "description": "用于旧备份迁移测试",
+      "coverStyle": 3,
+      "status": 2,
+      "createdAt": 1700000100000,
+      "updatedAt": 1700000500000,
+      "chapters": [
+        {
+          "id": "backup-ch-1",
+          "title": "第一章 星图",
+          "content": "星星熄灭之前，她留下了地图。",
+          "createdAt": 1700000101000,
+          "updatedAt": 1700000400000
+        }
+      ],
+      "outline": [
+        {
+          "id": "backup-scene-1",
+          "title": "启程",
+          "summary": "发现星图",
+          "status": 2,
+          "chapterId": "backup-ch-1",
+          "createdAt": 1700000102000,
+          "updatedAt": 1700000103000
+        }
+      ],
+      "settingItems": [
+        {
+          "id": "backup-item-1",
+          "name": "弥",
+          "description": "来自未来的女孩",
+          "category": 0,
+          "createdAt": 1700000104000,
+          "updatedAt": 1700000105000
+        }
+      ],
+      "versions": [
+        {
+          "id": "backup-ver-1",
+          "chapterId": "backup-ch-1",
+          "chapterTitle": "第一章 星图",
+          "note": "初稿",
+          "content": "最初的星图。",
+          "createdAt": 1700000106000
+        }
+      ]
+    }
+  ],
+  "stats": {
+    "2025-12-19": 120,
+    "2025-12-20": 860
+  },
+  "settings": {
+    "themeMode": 2,
+    "colorScheme": 3,
+    "fontSize": 20,
+    "lineSpacing": 1.7,
+    "paragraphSpacing": 2,
+    "firstLineIndent": 0,
+    "fontFamily": 2,
+    "paperStyle": 1,
+    "dailyGoal": 1500,
+    "autoSave": false,
+    "animationsEnabled": false,
+    "motionFeatures": {
+      "motion_screen_transitions": false,
+      "motion_tab_transitions": false,
+      "motion_overlays": true
+    }
+  },
+  "lastBook": "backup-book-1",
+  "lastChapter": "backup-ch-1"
+}
