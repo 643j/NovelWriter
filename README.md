@@ -95,3 +95,9 @@ ARLINUX_ANDROID_SDK=/path/to/android-sdk ./build.sh
 ## 说明
 
 AI 校对结果仅供参考，请仔细核对并人工确认后再修改正文。
+
+## 许可证
+
+本项目原创代码与文档采用 [MIT License](LICENSE) 开源。
+
+部分界面图标路径参考自 Google Material Icons，相关图标素材依据 Apache License 2.0 授权；完整第三方许可文本见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)。
