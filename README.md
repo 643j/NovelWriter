@@ -9,15 +9,21 @@
 
 「墨笺」面向中文小说创作者，使用纯 Android Framework（Java）实现，**不依赖第三方库**。作品、章节、大纲、设定、统计与历史版本均保存在本机；只有在用户主动使用 AI 校对、测试连接或拉取模型列表时，才会连接用户自行配置的大模型接口。
 
-## 界面预览
+**下载安装包**：[NovelWriter v1.6.0 APK](NovelWriter/releases/NovelWriter-v1.6.0.apk)
+
+## 界面预览（竖屏）
 
 | 书架（浅色） | 作品与章节 | 编辑器 |
 | --- | --- | --- |
-| ![书架](NovelWriter/docs/screenshots/home-light.png) | ![作品](NovelWriter/docs/screenshots/book-light.png) | ![编辑器](NovelWriter/docs/screenshots/editor-light.png) |
+| <img src="NovelWriter/docs/screenshots/home-light.png" width="240" alt="书架"> | <img src="NovelWriter/docs/screenshots/book-light.png" width="240" alt="作品与章节"> | <img src="NovelWriter/docs/screenshots/editor-light.png" width="240" alt="编辑器"> |
 
 | 创作统计 | 设置 | 深色主题 |
 | --- | --- | --- |
-| ![统计](NovelWriter/docs/screenshots/stats-light.png) | ![设置](NovelWriter/docs/screenshots/settings-light.png) | ![深色](NovelWriter/docs/screenshots/home-dark.png) |
+| <img src="NovelWriter/docs/screenshots/stats-light.png" width="240" alt="创作统计"> | <img src="NovelWriter/docs/screenshots/settings-light.png" width="240" alt="设置"> | <img src="NovelWriter/docs/screenshots/home-dark.png" width="240" alt="深色主题"> |
+
+| AI 校对 | AI 模型设置 | 主题模式 |
+| --- | --- | --- |
+| <img src="NovelWriter/docs/screenshots/ai-proofread.png" width="240" alt="AI 校对"> | <img src="NovelWriter/docs/screenshots/ai-settings.png" width="240" alt="AI 模型设置"> | <img src="NovelWriter/docs/screenshots/theme-control-light.png" width="240" alt="主题模式"> |
 
 ## 核心特性
 
@@ -49,6 +55,7 @@
     ├── AndroidManifest.xml
     ├── build.sh                 # 构建签名 APK
     ├── test.sh                  # 运行 JVM 测试
+    ├── releases/                # 已签名安装包（v1.6.0）
     ├── src/                     # 源码：model / domain / data / ui
     ├── res/                     # 资源与图标
     ├── tests/                   # 纯 JVM 测试
@@ -76,6 +83,8 @@ ARLINUX_ANDROID_SDK=/path/to/android-sdk ./build.sh
 ```
 
 构建完成后，签名 APK 位于 `NovelWriter/build/app.apk`。
+
+也可以直接下载仓库中已构建好的安装包：[NovelWriter-v1.6.0.apk](NovelWriter/releases/NovelWriter-v1.6.0.apk)。
 
 ## 文档
 

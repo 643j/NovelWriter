@@ -2,6 +2,9 @@
 build/
 build-test/
 *.apk
+# Release installers are tracked
+!releases/
+!releases/*.apk
 *.idsig
 *.dex
 *.class

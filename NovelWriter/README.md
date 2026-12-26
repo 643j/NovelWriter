@@ -4,15 +4,19 @@
 
 应用使用纯 Android Framework（Java）实现，**不依赖第三方库**，所有作品与统计均保存在本机；仅在用户主动使用 AI 校对 / 测试连接 / 拉取模型列表时，才会连接用户自行配置的大模型接口。
 
-当前版本：**1.6.0**（`versionCode 7`） · [更新记录](CHANGELOG.md)
+当前版本：**1.6.0**（`versionCode 7`） · [更新记录](CHANGELOG.md) · **下载安装包**：[NovelWriter-v1.6.0.apk](releases/NovelWriter-v1.6.0.apk)
 
 | 书架（浅色） | 作品与章节 | 编辑器 |
 | --- | --- | --- |
-| ![书架](docs/screenshots/home-light.png) | ![作品](docs/screenshots/book-light.png) | ![编辑器](docs/screenshots/editor-light.png) |
+| <img src="docs/screenshots/home-light.png" width="260" alt="书架"> | <img src="docs/screenshots/book-light.png" width="260" alt="作品与章节"> | <img src="docs/screenshots/editor-light.png" width="260" alt="编辑器"> |
 
 | 创作统计 | 设置 | 深色主题 |
 | --- | --- | --- |
-| ![统计](docs/screenshots/stats-light.png) | ![设置](docs/screenshots/settings-light.png) | ![深色](docs/screenshots/home-dark.png) |
+| <img src="docs/screenshots/stats-light.png" width="260" alt="创作统计"> | <img src="docs/screenshots/settings-light.png" width="260" alt="设置"> | <img src="docs/screenshots/home-dark.png" width="260" alt="深色主题"> |
+
+| AI 校对 | AI 模型设置 |
+| --- | --- |
+| <img src="docs/screenshots/ai-proofread.png" width="260" alt="AI 校对"> | <img src="docs/screenshots/ai-settings.png" width="260" alt="AI 模型设置"> |
 
 ## 功能
 
@@ -110,7 +114,7 @@
 
 | 浅色主题 | 深色主题 |
 | --- | --- |
-| ![主题模式浅色](docs/screenshots/theme-control-light.png) | ![主题模式深色](docs/screenshots/theme-control-dark.png) |
+| <img src="docs/screenshots/theme-control-light.png" width="260" alt="主题模式浅色"> | <img src="docs/screenshots/theme-control-dark.png" width="260" alt="主题模式深色"> |
 
 - 点击「跟随系统」「浅色」「深色」时，选中胶囊沿分段轨道平滑滑动，文字与图标颜色同步过渡；按下时有轻微缩放、圆角涟漪和触觉反馈。
 - 若目标配色与当前配色不同，先让胶囊开始滑动，再用当前界面快照与新主题做约 300ms 的整屏交叉淡入，避免背景颜色硬切。
@@ -129,11 +133,12 @@ NovelWriter/
 ├── test.sh                   # 零依赖 JVM 安全网：迁移 fixture + 纯逻辑测试
 ├── README.md                 # 项目说明与构建文档
 ├── CHANGELOG.md              # 版本更新记录
+├── releases/                 # 已签名安装包（v1.6.0）
 ├── .gitattributes            # 文本换行与二进制文件约定
 ├── .gitignore                # 构建产物、IDE、签名与日志忽略规则
 ├── docs/
 │   ├── ARCHITECTURE.md       # 分层边界、存储 schema 与迁移开发约定
-│   └── screenshots/          # 实际运行截图（含主题控件特写）
+│   └── screenshots/          # 竖屏手机实拍截图（含 AI 校对、AI 设置与主题控件）
 ├── tests/
 │   ├── fixtures/             # library v1 / stats v1 / backup v1 旧数据样例
 │   ├── support/org/json/     # 仅测试用的极简 org.json 兼容实现（不打包）
@@ -228,9 +233,11 @@ ARLINUX_ANDROID_SDK=/path/to/android-sdk ./build.sh
 
 构建产物：`NovelWriter/build/app.apk`。脚本会在构建成功后自动清理类文件、dex、未签名 APK 等中间产物，因此 `build/` 目录中只保留最终 APK。
 
+仓库同时提供已构建好的安装包：[releases/NovelWriter-v1.6.0.apk](releases/NovelWriter-v1.6.0.apk)。
+
 ### 安装
 
-将 `NovelWriter/build/app.apk` 传到手机安装即可。当前版本使用与上一版相同的调试签名，可直接覆盖安装并保留本地作品。
+将 `releases/NovelWriter-v1.6.0.apk`（或重新构建的 `NovelWriter/build/app.apk`）传到手机安装即可。当前版本使用与上一版相同的调试签名，可直接覆盖安装并保留本地作品。
 
 在 ARLinux 运行时中启动已构建的 APK：
 
@@ -247,7 +254,7 @@ arlinux-app --apk "$PWD/build/app.apk"
 - 依赖：仅 Android Framework，无 AndroidX / 第三方依赖
 - 本地数据：`files/library.json`（schemaVersion 2）、`files/stats.json`（兼容扁平 stats schema 1，均带自动 `.bak` 副本）、`SharedPreferences("mojian_prefs")`
 - 备份格式：当前 `version 2`（含 `schemaVersion` / `statsSchemaVersion`），向下兼容 `version 1` 备份；旧字段布局保持不变
-- 权限：无网络权限、无存储权限（API 29+ 使用 MediaStore）
+- 权限：`INTERNET`（仅主动使用 AI 校对 / 测试连接 / 拉取模型时联网）、无存储权限（API 29+ 使用 MediaStore）
 
 ## 验证记录
 在 ARLinux 宿主 Android 运行时（API 34，`densityDpi=240`；横屏 2400×1080 与竖屏 1080×2400）中实际构建、安装启动并交互验证：
@@ -263,9 +270,10 @@ arlinux-app --apk "$PWD/build/app.apk"
 - 1.4.0 验证：在 720dp（导航栏）与 393dp / 320dp（底部导航）下实际验证全文搜索与章节直达、关键词高亮、搜索时 FAB 隐藏、章节查找 / 定位 / 全部替换与撤销、复制与分享入口、每日目标进度条、目标达成提示、本次新增字数与跨页持久化、统计新增洞察、JSON 备份导出 / 本地备份列表 / 恢复确认与数据回填；并确认窄屏下查找面板、操作面板与备份选择面板无截断。
 - 1.5.0 验证：在 720dp、393dp 与 320dp 下实际验证书架排序（最近编辑 / 字数 / 创建时间 / 连载状态）与状态 / 类型筛选、复合类型标签保留；作品页工作台入口与四分支跳转；大纲场景新建、状态分组、章节关联与宽屏三栏 / 窄屏分组列表；人物与素材分类添加、编辑与筛选；版本保存、预览、恢复及恢复前自动备份；字号 15–22 / 行高 1.5–1.9 / 段距 / 首行缩进 / 字体切换；一键排版规范空行并撤销；全屏阅读预览在宋体 / 黑体、不同缩进与段距下正确渲染；并确认 320dp 下工作台页签、筛选工具栏、场景编辑面板、排版面板与 8 项操作菜单均无截断。
 - 维护性重构验证：`./test.sh` 覆盖 library v1 / stats v1 / backup v1 fixture 迁移、往返、未来版本拒绝、原子文件备份与 domain 规则；`./build.sh` 保持单 APK、零第三方依赖构建。
+- 1.6.0 验证：在 1080×2400 竖屏下实际运行 AI 校对面板（错别字 / 病句分类、正文高亮、忽略 / 修改）、模型配置与本地 OpenAI 兼容网关端到端流程，并更新全部竖屏截图与安装包。
 
 ## 已知限制与后续方向
-- 当前为纯本地单机应用，不含账号、云同步与多端协作。
+- 不含账号、云同步与多端协作；AI 校对需要自行配置大模型接口，结果仅供参考。
 - 正文使用随内容增长的 `EditText`，普通章节足够流畅；若需支持数万字单章，可进一步改为分页 / 分段虚拟化编辑。
 - 导出格式为 TXT；可扩展 DOCX、EPUB、Markdown 与系统分享。
 - 示例小说正文为演示用途原创文本，可在「设置 → 载入示例作品」中重新载入。
