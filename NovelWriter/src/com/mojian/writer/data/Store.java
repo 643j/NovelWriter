@@ -3,6 +3,7 @@ package com.mojian.writer.data;
 import android.content.Context;
 import android.net.Uri;
 
+import com.mojian.writer.data.ai.AiSettingsStore;
 import com.mojian.writer.data.storage.AtomicFiles;
 import com.mojian.writer.data.storage.BackupJsonCodec;
 import com.mojian.writer.data.storage.LibraryJsonCodec;
@@ -10,6 +11,7 @@ import com.mojian.writer.data.storage.StatsJsonCodec;
 import com.mojian.writer.data.storage.StorageSchema;
 import com.mojian.writer.domain.ShelfQuery;
 import com.mojian.writer.domain.WritingSession;
+import com.mojian.writer.model.AiProfile;
 import com.mojian.writer.model.Book;
 import com.mojian.writer.model.BookVersion;
 import com.mojian.writer.model.Chapter;
@@ -57,6 +59,7 @@ public class Store implements WritingSession.DailyStore {
     private static final int MAX_VERSIONS_PER_BOOK = 50;
 
     private final SettingsRepository settings;
+    private final AiSettingsStore aiSettings;
     private final ExportRepository exports;
     private final File libraryFile;
     private final File statsFile;
@@ -66,6 +69,7 @@ public class Store implements WritingSession.DailyStore {
     public Store(Context context) {
         Context app = context.getApplicationContext();
         this.settings = new SettingsRepository(app);
+        this.aiSettings = new AiSettingsStore(app);
         this.exports = new ExportRepository(app);
         this.libraryFile = new File(app.getFilesDir(), StorageSchema.LIBRARY_FILE);
         this.statsFile = new File(app.getFilesDir(), StorageSchema.STATS_FILE);
@@ -432,6 +436,22 @@ public class Store implements WritingSession.DailyStore {
 
     public String getShelfFilterGenre() { return settings.getShelfFilterGenre(); }
     public void setShelfFilterGenre(String genre) { settings.setShelfFilterGenre(genre); }
+
+    // ------------------------------------------------------------ AI settings
+
+    public java.util.List<AiProfile> getAiProfiles() { return aiSettings.getProfiles(); }
+    public AiProfile getActiveAiProfile() { return aiSettings.getActiveProfile(); }
+    public String getActiveAiProfileId() { return aiSettings.getActiveProfileId(); }
+    public void saveAiProfile(AiProfile profile, boolean makeActive) {
+        aiSettings.saveProfile(profile, makeActive);
+    }
+    public void setActiveAiProfile(String id) { aiSettings.setActiveProfileId(id); }
+    public void deleteAiProfile(String id) { aiSettings.deleteProfile(id); }
+    public boolean isAiConservative() { return aiSettings.isConservative(); }
+    public void setAiConservative(boolean value) { aiSettings.setConservative(value); }
+    public String getAiExtraPrompt() { return aiSettings.getExtraPrompt(); }
+    public void setAiExtraPrompt(String value) { aiSettings.setExtraPrompt(value); }
+    public boolean isAiReady() { return aiSettings.isReady(); }
 
     public void clearAll() {
         books.clear();

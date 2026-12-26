@@ -38,18 +38,26 @@ import android.widget.TextView;
 import com.mojian.writer.MainActivity;
 import com.mojian.writer.R;
 import com.mojian.writer.data.Store;
+import com.mojian.writer.data.ai.AiException;
+import com.mojian.writer.data.ai.AiHttpClient;
+import com.mojian.writer.data.ai.AiProofreader;
 import com.mojian.writer.domain.EditHistory;
+import com.mojian.writer.domain.ProofreadMatcher;
 import com.mojian.writer.domain.ManuscriptFormatter;
 import com.mojian.writer.domain.TextSearch;
 import com.mojian.writer.domain.WritingSession;
+import com.mojian.writer.model.AiProfile;
 import com.mojian.writer.model.Book;
 import com.mojian.writer.model.Chapter;
+import com.mojian.writer.model.ProofreadIssue;
 import com.mojian.writer.model.SettingItem;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Full-screen distraction-free chapter editor with autosave and typography controls. */
 public class EditorScreen {
@@ -127,6 +135,40 @@ public class EditorScreen {
     private WritingSession writingSession;
     private boolean goalBarReady;
     private int chapterIndex;
+
+    // AI proofreading session state (package-visible to ProofreadPanel).
+    final List<ProofreadIssue> proofIssues = new ArrayList<>();
+    boolean proofRunning;
+    String proofProgress = "";
+    String proofError;
+    String proofWarning = "";
+    int proofActiveTab = ProofreadIssue.TYPE_TYPO;
+    ProofreadIssue proofSelected;
+    ProofreadPanel proofPanel;
+
+    private String proofModelLabel = "";
+    private boolean proofScopeSelection;
+    private int proofScopeChars;
+    private boolean proofHasCompletedRun;
+    private boolean tabManuallyPicked;
+    private boolean proofConfigChanged;
+    private List<ProofreadIssue> proofIssuesBeforeRun = new ArrayList<>();
+    private boolean editorDetached;
+    private ImageView proofIconBtn;
+    private TextView proofBadge;
+    private Dialog proofSettingsDialog;
+    private AiHttpClient proofHttpClient;
+    private int proofRunGeneration;
+    private final ExecutorService proofExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "mojian-ai-proofread");
+        t.setDaemon(true);
+        return t;
+    });
+    private final Runnable proofReconcileRunnable = new Runnable() {
+        @Override public void run() {
+            reconcileProofAfterManualEdit();
+        }
+    };
 
     public EditorScreen(MainActivity host, String bookId, String chapterId) {
         this.host = host;
@@ -398,6 +440,10 @@ public class EditorScreen {
                 if (!applyingHistory) updateHistoryButtons();
                 dirty = true;
                 scheduleSave();
+                if (!proofIssues.isEmpty()) {
+                    handler.removeCallbacks(proofReconcileRunnable);
+                    handler.postDelayed(proofReconcileRunnable, 350L);
+                }
             }
         });
         editorContainer.addView(bodyEdit, Ui.matchWrap());
@@ -473,6 +519,12 @@ public class EditorScreen {
         applyEditorPadding();
         updateWordCounts();
         updateHistoryButtons();
+        root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {}
+            @Override public void onViewDetachedFromWindow(View v) {
+                cleanupProofread();
+            }
+        });
         return root;
     }
 
@@ -520,6 +572,8 @@ public class EditorScreen {
             textIcons.add(toc);
             bar.addView(toc);
         }
+        bar.addView(buildProofreadTopButton());
+
         ImageView focus = Widgets.iconButton(host, R.drawable.ic_focus, editorText,
                 Theme.alpha(editorText, 0.10f), "专注模式");
         focus.setTooltipText("进入专注模式");
@@ -739,6 +793,7 @@ public class EditorScreen {
         bodyEdit.setSelection(previous.length());
         applyingHistory = false;
         updateHistoryButtons();
+        reconcileProofAfterManualEdit();
     }
 
     private void performRedo() {
@@ -751,6 +806,7 @@ public class EditorScreen {
         bodyEdit.setSelection(next.length());
         applyingHistory = false;
         updateHistoryButtons();
+        reconcileProofAfterManualEdit();
     }
 
     private void scheduleSave() {
@@ -1287,51 +1343,50 @@ public class EditorScreen {
     }
 
     private void showEditorActions() {
+        List<String> keys = new ArrayList<>();
         List<String> labels = new ArrayList<>();
         List<Integer> iconList = new ArrayList<>();
         if (!autoSave) {
-            labels.add("立即保存");
-            iconList.add(R.drawable.ic_save);
+            keys.add("save"); labels.add("立即保存"); iconList.add(R.drawable.ic_save);
         }
-        labels.add("重命名章节");
-        iconList.add(R.drawable.ic_edit);
-        labels.add("查找与替换");
-        iconList.add(R.drawable.ic_search);
-        labels.add("保存版本快照");
-        iconList.add(R.drawable.ic_history);
-        labels.add("阅读预览");
-        iconList.add(R.drawable.ic_preview);
-        labels.add("复制本章正文");
-        iconList.add(R.drawable.ic_copy);
-        labels.add("分享本章");
-        iconList.add(R.drawable.ic_export);
-        labels.add("导出本章 TXT");
-        iconList.add(R.drawable.ic_save);
-        labels.add("删除本章");
-        iconList.add(R.drawable.ic_delete);
+        keys.add("rename"); labels.add("重命名章节"); iconList.add(R.drawable.ic_edit);
+        keys.add("search"); labels.add("查找与替换"); iconList.add(R.drawable.ic_search);
+        keys.add("proofread"); labels.add("AI 校对"); iconList.add(R.drawable.ic_proofread);
+        keys.add("ai_settings"); labels.add("AI 模型设置"); iconList.add(R.drawable.ic_ai);
+        keys.add("snapshot"); labels.add("保存版本快照"); iconList.add(R.drawable.ic_history);
+        keys.add("preview"); labels.add("阅读预览"); iconList.add(R.drawable.ic_preview);
+        keys.add("copy"); labels.add("复制本章正文"); iconList.add(R.drawable.ic_copy);
+        keys.add("share"); labels.add("分享本章"); iconList.add(R.drawable.ic_export);
+        keys.add("export"); labels.add("导出本章 TXT"); iconList.add(R.drawable.ic_save);
+        keys.add("delete"); labels.add("删除本章"); iconList.add(R.drawable.ic_delete);
 
         String[] labelArr = labels.toArray(new String[0]);
         int[] iconArr = new int[iconList.size()];
         for (int i = 0; i < iconArr.length; i++) iconArr[i] = iconList.get(i);
-        final int base = autoSave ? 0 : 1;
+        final List<String> actionKeys = keys;
 
         host.showActions(chapter.displayTitle(), labelArr, iconArr,
                 labelArr.length - 1, index -> {
-                    if (!autoSave && index == 0) {
+                    String key = actionKeys.get(index);
+                    if ("save".equals(key)) {
                         saveNow(true);
-                    } else if (index - base == 0) {
+                    } else if ("rename".equals(key)) {
                         renameChapter();
-                    } else if (index - base == 1) {
+                    } else if ("search".equals(key)) {
                         showFindReplaceSheet();
-                    } else if (index - base == 2) {
+                    } else if ("proofread".equals(key)) {
+                        openProofreadSheet();
+                    } else if ("ai_settings".equals(key)) {
+                        showModelSettingsDialog(false);
+                    } else if ("snapshot".equals(key)) {
                         saveVersionSnapshot();
-                    } else if (index - base == 3) {
+                    } else if ("preview".equals(key)) {
                         showReadingPreview();
-                    } else if (index - base == 4) {
+                    } else if ("copy".equals(key)) {
                         copyChapterText();
-                    } else if (index - base == 5) {
+                    } else if ("share".equals(key)) {
                         shareChapterText();
-                    } else if (index - base == 6) {
+                    } else if ("export".equals(key)) {
                         try {
                             saveNow(false);
                             String path = store.exportChapter(book, chapter);
@@ -1339,7 +1394,7 @@ public class EditorScreen {
                         } catch (Exception e) {
                             host.snack("导出失败：" + e.getMessage());
                         }
-                    } else if (index - base == 7) {
+                    } else if ("delete".equals(key)) {
                         host.showConfirm("删除「" + chapter.displayTitle() + "」？",
                                 "这一章的正文将被永久删除，无法恢复。", "删除", true, () -> {
                                     handler.removeCallbacks(saveRunnable);
@@ -1872,6 +1927,557 @@ public class EditorScreen {
             sidebarWrapper.setVisibility(focusMode ? View.GONE : View.VISIBLE);
         }
         host.applyEditorSystemBars(editorBg, !Theme.isDarkColor(editorBg));
+    }
+
+    // ============================================================== AI 校对
+
+    private FrameLayout buildProofreadTopButton() {
+        FrameLayout wrap = new FrameLayout(host);
+        proofIconBtn = Widgets.iconButton(host, R.drawable.ic_proofread, editorText,
+                Theme.alpha(editorText, 0.10f), "AI 校对");
+        proofIconBtn.setTooltipText("AI 校对");
+        proofIconBtn.setOnClickListener(v -> openProofreadSheet());
+        textIcons.add(proofIconBtn);
+        FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(
+                Ui.dp(host, 44), Ui.dp(host, 44), Gravity.CENTER);
+        wrap.addView(proofIconBtn, ilp);
+
+        proofBadge = Ui.text(host, "", 9.5f, Color.WHITE, 700);
+        proofBadge.setGravity(Gravity.CENTER);
+        proofBadge.setSingleLine(true);
+        proofBadge.setMinWidth(Ui.dp(host, 16));
+        proofBadge.setPadding(Ui.dp(host, 3), 0, Ui.dp(host, 3), 0);
+        proofBadge.setBackground(Ui.rounded(Color.parseColor("#E53935"), Ui.dp(host, 999)));
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(host, 16), Gravity.TOP | Gravity.END);
+        blp.rightMargin = Ui.dp(host, 1);
+        blp.topMargin = Ui.dp(host, 2);
+        proofBadge.setVisibility(View.GONE);
+        wrap.addView(proofBadge, blp);
+
+        wrap.setOnClickListener(v -> openProofreadSheet());
+        wrap.setContentDescription("AI 校对");
+        updateProofBadge();
+        return wrap;
+    }
+
+    private void updateProofBadge() {
+        if (proofBadge == null) return;
+        int count = proofIssues.size();
+        if (count > 0) {
+            proofBadge.setText(count > 99 ? "99+" : String.valueOf(count));
+            proofBadge.setVisibility(View.VISIBLE);
+            if (proofIconBtn != null) proofIconBtn.setAlpha(1f);
+        } else if (proofRunning) {
+            proofBadge.setText("…");
+            proofBadge.setVisibility(View.VISIBLE);
+            if (proofIconBtn != null) proofIconBtn.setAlpha(0.75f);
+        } else {
+            proofBadge.setVisibility(View.GONE);
+            if (proofIconBtn != null) proofIconBtn.setAlpha(1f);
+        }
+        if (proofIconBtn != null) {
+            proofIconBtn.setContentDescription(count > 0
+                    ? "AI 校对，有 " + count + " 处待处理建议" : "AI 校对");
+        }
+    }
+
+    private void showProofSheetUi() {
+        if (editorDetached) return;
+        if (proofPanel == null || !proofPanel.isShowing()) {
+            proofPanel = new ProofreadPanel(this, host, store, p);
+            proofPanel.show();
+        }
+        proofPanel.refresh();
+    }
+
+    private void openProofreadSheet() {
+        if (!valid || bodyEdit == null || editorDetached) return;
+        boolean wasOpen = proofPanel != null && proofPanel.isShowing();
+        showProofSheetUi();
+        if (!wasOpen && !proofRunning && proofIssues.isEmpty() && !proofHasCompletedRun
+                && proofError == null && store.isAiReady()) {
+            proofStartRun(false);
+        }
+    }
+
+    void onProofSheetDismissed() {
+        // Highlights and top-bar count remain visible so the writer can keep checking text.
+    }
+
+    void proofStartRun(boolean force) {
+        if (!valid || bodyEdit == null || editorDetached) return;
+        if (!store.isAiReady()) {
+            proofError = null;
+            proofRunning = false;
+            applyProofreadSpans();
+            updateProofBadge();
+            showProofSheetUi();
+            return;
+        }
+        String text = bodyEdit.getText().toString();
+        if (text.trim().isEmpty()) {
+            cancelProofTaskOnly();
+            proofIssues.clear();
+            proofSelected = null;
+            proofError = null;
+            proofWarning = "";
+            proofHasCompletedRun = true;
+            applyProofreadSpans();
+            updateProofBadge();
+            showProofSheetUi();
+            host.snack("正文为空，先写点内容再校对");
+            return;
+        }
+
+        cancelProofTaskOnly();
+        int scopeStart = 0;
+        int scopeEnd = text.length();
+        int selStart = bodyEdit.getSelectionStart();
+        int selEnd = bodyEdit.getSelectionEnd();
+        if (selStart >= 0 && selEnd > selStart && selEnd - selStart >= 20 && selEnd <= text.length()) {
+            scopeStart = selStart;
+            scopeEnd = selEnd;
+        }
+        final int fScopeStart = scopeStart;
+        final int fScopeEnd = scopeEnd;
+        final String runText = text;
+        final AiProfile profile = store.getActiveAiProfile().copy();
+
+        proofModelLabel = profile.model;
+        proofScopeSelection = scopeStart > 0 || scopeEnd < text.length();
+        proofScopeChars = scopeEnd - scopeStart;
+        proofIssuesBeforeRun = new ArrayList<>(proofIssues);
+        proofIssues.clear();
+        proofSelected = null;
+        proofError = null;
+        proofWarning = "";
+        proofProgress = "正在准备请求…";
+        proofRunning = true;
+        tabManuallyPicked = false;
+
+        applyProofreadSpans();
+        updateProofBadge();
+        showProofSheetUi();
+
+        final int runId = ++proofRunGeneration;
+        final AiHttpClient httpClient = new AiHttpClient();
+        proofHttpClient = httpClient;
+        final AiProofreader.BookContext bctx = buildProofBookContext();
+
+        proofExecutor.execute(() -> {
+            AiProofreader.Result result = null;
+            AiException failure = null;
+            try {
+                AiProofreader runner = new AiProofreader(httpClient);
+                result = runner.proofread(profile, runText, fScopeStart, fScopeEnd, bctx,
+                        store.isAiConservative(), store.getAiExtraPrompt(),
+                        (completed, total, found) -> handler.post(() -> {
+                            if (runId != proofRunGeneration || editorDetached) return;
+                            proofProgress = total > 1
+                                    ? "正在校对第 " + Math.min(completed + 1, total) + "/" + total
+                                            + " 段 · 已发现 " + found + " 处建议"
+                                    : (found > 0 ? "已初步找到 " + found + " 处建议，正在核对位置…"
+                                            : "AI 正在逐句分析正文，请稍候…");
+                            if (proofPanel != null && proofPanel.isShowing()) proofPanel.refresh();
+                        }),
+                        () -> runId != proofRunGeneration || editorDetached);
+            } catch (AiException e) {
+                failure = e;
+            } catch (RuntimeException e) {
+                failure = new AiException(e.getMessage() != null ? e.getMessage() : "校对过程出现异常");
+            }
+
+            final AiProofreader.Result r = result;
+            final AiException err = failure;
+            handler.post(() -> handleProofRunFinished(runId, r, err, runText));
+        });
+    }
+
+    private void handleProofRunFinished(int runId, AiProofreader.Result result, AiException err, String runText) {
+        if (runId != proofRunGeneration || editorDetached) return;
+        proofRunning = false;
+        proofProgress = "";
+        if (err != null) {
+            if (err.cancelled) {
+                if (proofPanel != null && proofPanel.isShowing()) proofPanel.refresh();
+                updateProofBadge();
+                return;
+            }
+            proofError = err.getMessage() == null ? "校对失败，请稍后重试" : err.getMessage();
+            applyProofreadSpans();
+            updateProofBadge();
+            if (proofPanel != null && proofPanel.isShowing()) {
+                proofPanel.refresh();
+            } else {
+                host.snack("AI 校对未完成，点顶栏校对按钮查看原因");
+            }
+            return;
+        }
+
+        List<ProofreadIssue> incoming = result.issues;
+        String currentText = bodyEdit != null ? bodyEdit.getText().toString() : runText;
+        List<ProofreadIssue> placed = runText.equals(currentText)
+                ? incoming : ProofreadMatcher.resolveAll(currentText, incoming, 0, currentText.length());
+        proofIssues.clear();
+        proofIssues.addAll(placed);
+        proofHasCompletedRun = true;
+        proofError = null;
+        proofWarning = result.warning != null ? result.warning : "";
+
+        if (!tabManuallyPicked && proofCountForType(proofActiveTab) == 0) {
+            int other = proofActiveTab == ProofreadIssue.TYPE_TYPO
+                    ? ProofreadIssue.TYPE_GRAMMAR : ProofreadIssue.TYPE_TYPO;
+            if (proofCountForType(other) > 0) proofActiveTab = other;
+        }
+        List<ProofreadIssue> activeItems = proofIssuesForTab(proofActiveTab);
+        proofSelected = activeItems.isEmpty() ? null : activeItems.get(0);
+
+        applyProofreadSpans();
+        updateProofBadge();
+        saveNow(false);
+        if (proofPanel != null && proofPanel.isShowing()) {
+            proofPanel.refresh();
+        } else if (!proofIssues.isEmpty()) {
+            host.snack("校对完成，发现 " + proofIssues.size() + " 处建议，点顶栏校对按钮查看");
+        } else {
+            host.snack("校对完成，未发现错别字或病句");
+        }
+    }
+
+    void proofCancelRun() {
+        boolean wasRunning = proofRunning;
+        cancelProofTaskOnly();
+        proofProgress = "";
+        boolean restored = false;
+        if (proofIssues.isEmpty() && !proofIssuesBeforeRun.isEmpty()) {
+            proofIssues.addAll(proofIssuesBeforeRun);
+            pickFallbackSelected();
+            restored = true;
+        }
+        proofIssuesBeforeRun = new ArrayList<>();
+        proofError = (wasRunning && !restored && proofIssues.isEmpty())
+                ? "本次校对已手动取消，点击「重试」可重新校对。" : null;
+        applyProofreadSpans();
+        updateProofBadge();
+        if (proofPanel != null && proofPanel.isShowing()) proofPanel.refresh();
+        if (wasRunning) host.snack(restored ? "已取消本次校对，保留上次结果" : "已取消本次校对");
+    }
+
+    private void cancelProofTaskOnly() {
+        proofRunGeneration++;
+        proofRunning = false;
+        proofProgress = "";
+        if (proofHttpClient != null) {
+            proofHttpClient.disconnectAll();
+            proofHttpClient = null;
+        }
+    }
+
+    private AiProofreader.BookContext buildProofBookContext() {
+        List<String> names = new ArrayList<>();
+        if (book.settingItems != null) {
+            for (SettingItem item : book.settingItems) {
+                if (item != null && item.name != null && !item.name.trim().isEmpty()) {
+                    String n = item.name.trim();
+                    if (!names.contains(n)) names.add(n);
+                }
+            }
+        }
+        return new AiProofreader.BookContext(
+                book.displayTitle(), book.genre, chapter.displayTitle(), names);
+    }
+
+    int proofCountForType(int type) {
+        int n = 0;
+        for (ProofreadIssue i : proofIssues) if (i.type == type) n++;
+        return n;
+    }
+
+    List<ProofreadIssue> proofIssuesForTab(int type) {
+        List<ProofreadIssue> out = new ArrayList<>();
+        for (ProofreadIssue i : proofIssues) if (i.type == type) out.add(i);
+        return out;
+    }
+
+    String proofActiveModelLabel() {
+        if (!store.isAiReady()) return "未配置模型";
+        if (proofModelLabel != null && !proofModelLabel.isEmpty() && (proofRunning || proofHasCompletedRun)) {
+            return proofModelLabel;
+        }
+        AiProfile active = store.getActiveAiProfile();
+        if (active == null) return "未配置模型";
+        return active.model != null && !active.model.trim().isEmpty() ? active.model : active.displayName();
+    }
+
+    String proofScopeLabel() {
+        if (proofRunning || proofHasCompletedRun) {
+            return proofScopeSelection ? "选中范围 " + Ui.formatNumber(proofScopeChars) + " 字" : "整章校对";
+        }
+        return "";
+    }
+
+    void proofSwitchTab(int type) {
+        if (type != ProofreadIssue.TYPE_TYPO && type != ProofreadIssue.TYPE_GRAMMAR) return;
+        proofActiveTab = type;
+        tabManuallyPicked = true;
+        List<ProofreadIssue> items = proofIssuesForTab(type);
+        proofSelected = items.isEmpty() ? null : items.get(0);
+        applyProofreadSpans();
+        if (proofPanel != null && proofPanel.isShowing()) proofPanel.refresh();
+        if (proofSelected != null) revealProofIssueInEditor(proofSelected);
+    }
+
+    void proofSelectIssue(ProofreadIssue issue, boolean reveal) {
+        if (issue == null) return;
+        proofSelected = issue;
+        applyProofreadSpans();
+        if (proofPanel != null && proofPanel.isShowing()) proofPanel.refreshAfterSelection();
+        if (reveal) revealProofIssueInEditor(issue);
+    }
+
+    private void revealProofIssueInEditor(ProofreadIssue issue) {
+        if (bodyEdit == null || editorScroll == null || issue.start < 0 || issue.end <= issue.start) return;
+        bodyEdit.post(() -> {
+            if (bodyEdit == null || bodyEdit.getLayout() == null || editorScroll == null) return;
+            int line = bodyEdit.getLayout().getLineForOffset(Math.min(issue.start, bodyEdit.getText().length()));
+            int lineTopInBody = bodyEdit.getLayout().getLineTop(line);
+            // Convert bodyEdit-local coordinate into editorScroll content coordinates.
+            int bodyTopInScroll = 0;
+            View v = bodyEdit;
+            while (v != null && v != editorScroll) {
+                bodyTopInScroll += v.getTop();
+                Object parent = v.getParent();
+                v = parent instanceof View ? (View) parent : null;
+            }
+            int absTop = bodyTopInScroll + lineTopInBody;
+            int desiredOffset = Math.round(editorScroll.getHeight() * 0.16f);
+            int targetY = Math.max(0, absTop - desiredOffset);
+            editorScroll.smoothScrollTo(0, targetY);
+        });
+    }
+
+    void proofApplyIssue(ProofreadIssue issue) {
+        if (issue == null || bodyEdit == null || editorDetached) return;
+        String before = bodyEdit.getText().toString();
+        if (!ProofreadMatcher.ensureLocation(issue, before, 0, before.length())) {
+            proofIssues.remove(issue);
+            pickFallbackSelected();
+            applyProofreadSpans();
+            updateProofBadge();
+            if (proofPanel != null && proofPanel.isShowing()) proofPanel.refresh();
+            host.snack("该处原文已变动，已移除这条失效建议");
+            return;
+        }
+        final int editStart = issue.start;
+        final int editEnd = issue.end;
+        final String replacement = issue.suggestion == null ? "" : issue.suggestion;
+        String after = before.substring(0, editStart) + replacement + before.substring(editEnd);
+
+        history.recordProgrammaticChange(before, after, SystemClock.uptimeMillis());
+        applyingHistory = true;
+        bodyEdit.setText(after);
+        applyingHistory = false;
+        int cursor = Math.min(after.length(), editStart + replacement.length());
+        bodyEdit.setSelection(cursor);
+        updateHistoryButtons();
+
+        proofIssues.remove(issue);
+        int delta = replacement.length() - (editEnd - editStart);
+        List<ProofreadIssue> adjusted = ProofreadMatcher.adjustAfterEdit(
+                proofIssues, editStart, editEnd, delta, after, 0, after.length());
+        proofIssues.clear();
+        proofIssues.addAll(adjusted);
+        pickFallbackSelected();
+
+        applyProofreadSpans();
+        updateProofBadge();
+        scheduleSave();
+        if (proofPanel != null && proofPanel.isShowing()) proofPanel.refresh();
+        host.snack("已修改，可点击撤销恢复");
+    }
+
+    void proofIgnoreIssue(ProofreadIssue issue) {
+        if (issue == null) return;
+        proofIssues.remove(issue);
+        pickFallbackSelected();
+        applyProofreadSpans();
+        updateProofBadge();
+        if (proofPanel != null && proofPanel.isShowing()) proofPanel.refresh();
+    }
+
+    private void pickFallbackSelected() {
+        List<ProofreadIssue> items = proofIssuesForTab(proofActiveTab);
+        if (proofSelected != null && items.contains(proofSelected)) return;
+        proofSelected = items.isEmpty() ? null : items.get(0);
+    }
+
+    private void reconcileProofAfterManualEdit() {
+        if (bodyEdit == null || proofIssues.isEmpty()) return;
+        String now = bodyEdit.getText().toString();
+        List<ProofreadIssue> verified = new ArrayList<>();
+        boolean changed = false;
+        for (ProofreadIssue issue : proofIssues) {
+            int oldStart = issue.start;
+            int oldEnd = issue.end;
+            if (!ProofreadMatcher.ensureLocation(issue, now, 0, now.length())) {
+                changed = true;
+                continue;
+            }
+            if (issue.start != oldStart || issue.end != oldEnd) changed = true;
+            boolean overlap = false;
+            for (ProofreadIssue kept : verified) {
+                if (issue.overlaps(kept)) {
+                    overlap = true;
+                    break;
+                }
+            }
+            if (overlap) changed = true;
+            else verified.add(issue);
+        }
+        if (verified.size() != proofIssues.size()) changed = true;
+        if (changed) {
+            proofIssues.clear();
+            proofIssues.addAll(verified);
+            pickFallbackSelected();
+            applyProofreadSpans();
+            updateProofBadge();
+            if (proofPanel != null && proofPanel.isShowing()) proofPanel.refresh();
+        } else {
+            // Ensure spans survive any text edit touching span edges.
+            applyProofreadSpans();
+        }
+    }
+
+    private void applyProofreadSpans() {
+        if (bodyEdit == null || bodyEdit.getText() == null) return;
+        Editable text = bodyEdit.getText();
+        for (ProofreadUnderlineSpan span
+                : text.getSpans(0, text.length(), ProofreadUnderlineSpan.class)) {
+            text.removeSpan(span);
+        }
+        boolean darkPaper = Theme.isDarkColor(editorBg);
+        int baseRed = darkPaper ? Color.parseColor("#FF6B81") : Color.parseColor("#E5485C");
+        int normalBg = Theme.alpha(baseRed, darkPaper ? 0.22f : 0.15f);
+        int selectedBg = Theme.alpha(baseRed, darkPaper ? 0.32f : 0.24f);
+        int underline = darkPaper ? Color.parseColor("#FF7A8E") : Color.parseColor("#D92D4A");
+        float normalThickness = Ui.dp(host, 1.2f);
+        float selectedThickness = Ui.dp(host, 1.7f);
+        int len = text.length();
+        for (ProofreadIssue issue : proofIssues) {
+            if (issue.type != proofActiveTab) continue;
+            if (issue.start < 0 || issue.end <= issue.start || issue.end > len) continue;
+            boolean isSelected = issue == proofSelected;
+            text.setSpan(new ProofreadUnderlineSpan(
+                            isSelected ? selectedBg : normalBg,
+                            underline,
+                            isSelected ? selectedThickness : normalThickness),
+                    issue.start, issue.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+    }
+
+    void proofOpenModelSettings() {
+        showModelSettingsDialog(true);
+    }
+
+    private void showModelSettingsDialog(final boolean reopenProofSheet) {
+        if (editorDetached) return;
+        final boolean hadSheet = reopenProofSheet && proofPanel != null && proofPanel.isShowing();
+        if (hadSheet) proofPanel.dismiss();
+
+        final Dialog dialog = new Dialog(host);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout rootCol = Ui.column(host);
+        rootCol.setBackgroundColor(p.background);
+
+        LinearLayout bar = Ui.row(host);
+        bar.setPadding(Ui.dp(host, 8), Ui.dp(host, 8), Ui.dp(host, 12), Ui.dp(host, 8));
+        bar.setBackgroundColor(p.background);
+        ImageView back = Widgets.iconButton(host, R.drawable.ic_arrow_back, p.onSurface, p.ripple, "关闭模型设置");
+        back.setOnClickListener(v -> dialog.dismiss());
+        bar.addView(back);
+        LinearLayout titles = Ui.column(host);
+        LinearLayout.LayoutParams tlp = Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.leftMargin = Ui.dp(host, 4);
+        titles.addView(Ui.serif(host, "AI 大模型与校对", 20, p.onSurface, 700), Ui.matchWrap());
+        TextView sub = Ui.text(host, "OpenAI 兼容 / Claude / Gemini / 本地模型 · 即时保存",
+                11.5f, p.onSurfaceVariant, 500);
+        sub.setSingleLine(true);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titles.addView(sub, Ui.matchWrap());
+        bar.addView(titles, tlp);
+        TextView done = Ui.text(host, "完成", 14, p.primary, 700);
+        done.setPadding(Ui.dp(host, 14), Ui.dp(host, 10), Ui.dp(host, 14), Ui.dp(host, 10));
+        done.setBackground(Ui.selectable(p.primaryContainer, Ui.dp(host, 12), p.ripple));
+        done.setClickable(true);
+        done.setOnClickListener(v -> dialog.dismiss());
+        bar.addView(done);
+        rootCol.addView(bar, Ui.matchWrap());
+
+        View divider = new View(host);
+        divider.setBackgroundColor(Theme.alpha(p.outlineVariant, 0.6f));
+        rootCol.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+
+        ScrollView scroll = new ScrollView(host);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        LinearLayout contentWrap = Ui.column(host);
+        contentWrap.setPadding(Ui.dp(host, 16), Ui.dp(host, 6), Ui.dp(host, 16), Ui.dp(host, 32));
+        proofConfigChanged = false;
+        AiSettingsPanel panel = new AiSettingsPanel(host, store, p, () -> {
+            proofConfigChanged = true;
+            proofError = null;
+        });
+        contentWrap.addView(panel.build(), Ui.matchWrap());
+        scroll.addView(contentWrap, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rootCol.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        dialog.setContentView(rootCol);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(p.background));
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
+            window.setStatusBarColor(p.background);
+            window.setNavigationBarColor(p.background);
+        }
+        dialog.setOnDismissListener(d -> {
+            if (proofSettingsDialog == dialog) proofSettingsDialog = null;
+            host.applyEditorSystemBars(editorBg, !Theme.isDarkColor(editorBg));
+            if (!editorDetached) {
+                final boolean shouldRun = proofConfigChanged && store.isAiReady();
+                if (hadSheet || shouldRun) {
+                    handler.post(() -> {
+                        if (editorDetached) return;
+                        openProofreadSheet();
+                        if (shouldRun) proofStartRun(true);
+                    });
+                }
+            }
+        });
+        proofSettingsDialog = dialog;
+        dialog.show();
+    }
+
+    private void cleanupProofread() {
+        if (editorDetached) return;
+        editorDetached = true;
+        cancelProofTaskOnly();
+        proofExecutor.shutdownNow();
+        handler.removeCallbacks(proofReconcileRunnable);
+        try {
+            if (proofPanel != null && proofPanel.isShowing()) proofPanel.dismiss();
+        } catch (RuntimeException ignored) {
+            // Window may already be tearing down.
+        }
+        proofPanel = null;
+        try {
+            if (proofSettingsDialog != null && proofSettingsDialog.isShowing()) proofSettingsDialog.dismiss();
+        } catch (RuntimeException ignored) {
+            // Ignore window teardown races.
+        }
+        proofSettingsDialog = null;
     }
 
     private abstract static class SimpleWatcher implements TextWatcher {

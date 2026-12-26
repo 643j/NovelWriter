@@ -17,6 +17,7 @@ javac --release 8 -d "$out/classes" @"$out/support.list"
     find src/com/mojian/writer/model -name '*.java' -print
     find src/com/mojian/writer/domain -name '*.java' -print
     find src/com/mojian/writer/data/storage -name '*.java' -print
+    find src/com/mojian/writer/data/ai -name '*.java' ! -name 'AiSettingsStore.java' -print
     printf '%s\n' \
         src/com/mojian/writer/data/PreferenceKeys.java \
         src/com/mojian/writer/data/SettingLimits.java \
@@ -27,6 +28,7 @@ javac --release 8 -cp "$out/classes" -d "$out/classes" @"$out/sources.list"
 
 java -cp "$out/classes" com.mojian.writer.tests.StorageMigrationTest
 java -cp "$out/classes" com.mojian.writer.tests.DomainBehaviorTest
+java -cp "$out/classes" com.mojian.writer.tests.AiProofreadTest
 
 rm -rf "$out"
 echo "All tests passed."

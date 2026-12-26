@@ -15,6 +15,7 @@ import android.widget.TextView;
 import com.mojian.writer.MainActivity;
 import com.mojian.writer.R;
 import com.mojian.writer.data.Store;
+import com.mojian.writer.model.AiProfile;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -53,6 +54,7 @@ public class SettingsScreen {
     public static final int PAGE_RESET = 7;
     public static final int PAGE_ABOUT = 8;
     public static final int PAGE_MOTION = 9;
+    public static final int PAGE_AI = 10;
 
     private final MainActivity host;
     private final Store store;
@@ -83,7 +85,7 @@ public class SettingsScreen {
     }
 
     private static int normalizePage(int page) {
-        if (page < PAGE_ROOT || page > PAGE_MOTION) return PAGE_ROOT;
+        if (page < PAGE_ROOT || page > PAGE_AI) return PAGE_ROOT;
         return page;
     }
 
@@ -153,6 +155,9 @@ public class SettingsScreen {
             case PAGE_MOTION:
                 buildMotionPage(content);
                 break;
+            case PAGE_AI:
+                buildAiPage(content);
+                break;
             default:
                 buildRootContent(content);
                 break;
@@ -174,6 +179,7 @@ public class SettingsScreen {
             case PAGE_RESET: return "示例与重置";
             case PAGE_ABOUT: return "关于墨笺";
             case PAGE_MOTION: return "界面动效";
+            case PAGE_AI: return "AI 校对与大模型";
             default: return "设置";
         }
     }
@@ -220,6 +226,12 @@ public class SettingsScreen {
                 () -> host.openSettingsPage(PAGE_WRITING));
         content.addView(writing, Ui.matchWrap());
 
+        addSectionHeader(content, "AI 助手", 18);
+        LinearLayout aiGroup = Ui.column(host);
+        addSettingRow(aiGroup, R.drawable.ic_ai, "AI 校对与大模型",
+                aiSummary(), false, () -> host.openSettingsPage(PAGE_AI));
+        content.addView(aiGroup, Ui.matchWrap());
+
         addSectionHeader(content, "外观", 18);
         LinearLayout appearance = Ui.column(host);
         addSettingRow(appearance, R.drawable.ic_sun, "主题模式",
@@ -248,6 +260,19 @@ public class SettingsScreen {
                 "版本信息与本地隐私说明", false,
                 () -> host.openSettingsPage(PAGE_ABOUT));
         content.addView(about, Ui.matchWrap());
+    }
+
+    private String aiSummary() {
+        AiProfile active = store.getActiveAiProfile();
+        if (active != null && active.isReady()) {
+            return active.displayName() + " · " + active.model;
+        }
+        return "自由接入 OpenAI 兼容 / Claude / Gemini / 本地模型";
+    }
+
+    private void buildAiPage(LinearLayout content) {
+        AiSettingsPanel panel = new AiSettingsPanel(host, store, p, null);
+        content.addView(panel.build(), Ui.matchWrap());
     }
 
     private void addSectionHeader(LinearLayout parent, String label, int topMarginDp) {
@@ -957,7 +982,7 @@ public class SettingsScreen {
                 Ui.dp(host, 16), Ui.dp(host, 16));
         ilp.setMarginEnd(Ui.dp(host, 8));
         privacy.addView(info, ilp);
-        TextView note = Ui.text(host, "所有作品仅保存在本机，不会上传到任何服务器。",
+        TextView note = Ui.text(host, "作品默认仅保存在本机。仅当你主动使用 AI 校对时，所选正文才会发送到你自行配置的模型接口。",
                 12f, p.onSurfaceVariant, 500);
         note.setLineSpacing(0, 1.15f);
         privacy.addView(note, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

@@ -10,6 +10,14 @@ public class JSONArray {
     public JSONArray() {
     }
 
+    public JSONArray(String source) throws JSONException {
+        Object parsed = Json.parse(source);
+        if (!(parsed instanceof JSONArray)) {
+            throw new JSONException("A JSONArray text must begin with '['");
+        }
+        values.addAll(((JSONArray) parsed).values);
+    }
+
     public int length() {
         return values.size();
     }

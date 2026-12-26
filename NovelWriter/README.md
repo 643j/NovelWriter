@@ -2,9 +2,9 @@
 
 「墨笺」是一款面向中文小说创作者的本地优先码字 App。它采用 **Material Design 3** 的视觉语言与自适应布局：大屏横屏使用导航栏 + 双栏工作区，窄屏手机使用底部导航 + 单栏布局；从书架排序筛选、书内创作工作台（大纲 / 设定素材 / 统计版本），到沉浸式码字、一键排版与阅读预览，形成完整闭环。
 
-应用使用纯 Android Framework（Java）实现，**不依赖第三方库、不需要联网权限**，所有作品与统计均保存在本机。
+应用使用纯 Android Framework（Java）实现，**不依赖第三方库**，所有作品与统计均保存在本机；仅在用户主动使用 AI 校对 / 测试连接 / 拉取模型列表时，才会连接用户自行配置的大模型接口。
 
-当前版本：**1.5.0**（`versionCode 6`） · [更新记录](CHANGELOG.md)
+当前版本：**1.6.0**（`versionCode 7`） · [更新记录](CHANGELOG.md)
 
 | 书架（浅色） | 作品与章节 | 编辑器 |
 | --- | --- | --- |
@@ -58,6 +58,16 @@
 - 大屏显示章节目录侧栏；窄屏通过顶栏目录按钮打开章节底部面板。
 - 写作时自动将新增字数计入当天统计。
 
+### AI 校对与大模型
+- **编辑器入口**：顶栏新增 AI 校对按钮，未处理建议数以红色角标显示（如 `7`）；「更多」菜单同时提供「AI 校对」与「AI 模型设置」入口。支持整章校对，也支持选中 20 字以上片段后仅校对选中范围。
+- **校对面板**：`× 关闭 / 校对 / ↻ 重新校对` 顶栏；`错别字` / `病句` 双页签与数量；红字提示「修改建议仅供参考，请仔细核对并人工修改」；建议卡片手风琴展开，展示修改后文本、分类标签（同音错字 / 成分残缺 / 搭配不当等）与简短修改说明，并提供「忽略」「修改」操作。
+- **正文高亮与安全替换**：命中片段在正文中显示粉色底纹 + 红色下划线，切换页签或展开卡片会同步高亮并滚动定位；点击「修改」只替换精确命中的原文片段，其余建议位置自动平移校正，修改纳入撤销历史（可撤销恢复）；手动编辑正文时失效建议会被自动移除或重新定位，绝不会错位替换。
+- **自由接入大模型**：支持 **OpenAI 兼容协议**（DeepSeek、Kimi、通义千问、智谱 GLM、OpenAI、OpenRouter、硅基流动、本地 Ollama / LM Studio 等）、**Anthropic Claude 原生 Messages 协议**、**Google Gemini 原生 generateContent 协议**；支持多配置档案与快速切换、12 个服务商预设模板、一键拉取模型列表（可搜索）、测试连接、Temperature（0–2）、请求超时（30–300 秒）、保守校对开关与自定义校对要求。
+- **长文与稳健解析**：长章节按段落 / 句子边界自动分段校对并合并结果；提示词要求模型返回原文片段而非字符下标，本地 `ProofreadMatcher` 以「精确匹配 → 忽略空白匹配 → 保守模糊匹配」解析为精确 UTF-16 偏移，自动去重并丢弃相互重叠的宽泛建议；同时容错模型输出中的 Markdown 代码围栏、前后解释文字、尾随逗号与字符串内换行。
+- **小说语境增强**：自动把本书「设定与素材」中的人名、地名、专有名词带入提示词，减少虚构名词被误判为错别字；保守模式只纠正确定的错别字与明显语病，不润色文风、不改写剧情。
+- **推理模型兼容**：遇到拒绝 `temperature` 或 `max_tokens` 字段的模型时自动回退参数重试；对网络波动 / 5xx / 模型输出异常做一次自动重试；支持运行中取消（立即断开连接且不写入过期结果）。
+- **隐私边界**：API Key 仅保存在应用私有 SharedPreferences（独立于备份设置），不会写入导出的 JSON 备份；除主动触发校对、测试连接或拉取模型外不发起任何网络请求。
+
 ### 创作统计
 - 今日目标环形进度（86% 等实时计算）、连续创作天数、总字数、章节数；进入页面时进度环、数字与柱状图依次播放生长 / 滚动动效。
 - 近 7 天柱状图：每日字数、目标参考、今日高亮，柱体按日错峰生长。
@@ -65,6 +75,7 @@
 - 写作洞察：近 7 天日均、本周最高、本周创作天数、当前连续创作、累计创作天数与创作日均。
 
 ### 设置
+- AI 校对与大模型：模型配置档案（新增 / 套用服务商模板 / 切换 / 删除）、接口协议与 Base URL（实时预览实际请求地址）、API Key 显示切换、模型名称与一键拉取列表、测试连接、Temperature 与超时时间、保守校对开关与自定义校对要求。
 - 主题模式：跟随系统 / 浅色 / 深色，带图标、动态当前状态说明与平滑切换动效。
 - 配色方案：墨绿 / 石墨 / 靛蓝 / 琥珀 / 绛紫 / 湖蓝 6 套主题，每套含浅色与深色两套语义色；石墨为中性灰阶配色。
 - 正文排版默认值：字号 15–22、行高 1.5–1.9、段距（紧凑 / 舒适 / 宽松）、首行缩进（0 / 2 字符）、正文字体（宋体 / 黑体 / 楷体 / 系统），并带实时排版预览卡片。
@@ -139,13 +150,18 @@ NovelWriter/
     │   ├── OutlineScene.java # 大纲场景卡片
     │   ├── SettingItem.java  # 人物 / 地点 / 世界观 / 素材条目
     │   ├── BookVersion.java  # 章节历史版本快照
+    │   ├── AiProfile.java    # 大模型配置档案（协议 / 地址 / 密钥 / 模型 / 参数）
+    │   ├── ProofreadIssue.java # 单条校对建议（类型 / 原文 / 建议 / 原因 / 偏移）
     │   └── MotionFeature.java# 动效编号与持久化 key 的唯一来源
     ├── domain/               # 无 Android / JSON 依赖的纯 Java 规则（可直接测试）
     │   ├── ShelfQuery.java   # 书架筛选与排序
     │   ├── EditHistory.java  # 撤销 / 重做合并窗口与步数上限
     │   ├── WritingSession.java # 每日目标与跨午夜计数
     │   ├── ManuscriptFormatter.java # 一键排版规范化
-    │   └── TextSearch.java   # 查找替换、大小写不敏感搜索与摘要
+    │   ├── TextSearch.java   # 查找替换、大小写不敏感搜索与摘要
+    │   ├── ProofreadChunker.java   # 按段落/句子边界分段，范围精确分区
+    │   ├── ProofreadMatcher.java   # 原文片段 → 精确偏移（精确/忽略空白/模糊）与编辑后平移
+    │   └── ProofreadPrompts.java   # 小说校对系统提示词与上下文拼装
     ├── data/
     │   ├── Store.java        # 应用状态门面：作品 CRUD、统计查询、偏好/存储委托
     │   ├── SettingsRepository.java # SharedPreferences 读取、写入与默认值
@@ -153,6 +169,13 @@ NovelWriter/
     │   ├── SettingsSnapshot.java   # 备份与偏好之间的值对象
     │   ├── SettingLimits.java      # 偏好边界常量
     │   ├── ExportRepository.java   # MediaStore / 文件导出与备份发现
+    │   ├── ai/               # 大模型接入（纯 Java，可直接 JVM 测试）
+    │   │   ├── AiHttpClient.java    # HttpURLConnection 传输、超时与取消
+    │   │   ├── AiJsonCodec.java     # 三种协议请求/响应编解码、容错 JSON 解析、配置序列化
+    │   │   ├── AiProofreader.java   # 分段调度、兼容回退、测试连接、模型列表
+    │   │   ├── AiPresets.java       # 服务商预设模板
+    │   │   ├── AiException.java     # 网络 / HTTP / 解析错误
+    │   │   └── AiSettingsStore.java # 模型配置与校对偏好的私有持久化
     │   └── storage/          # 版本化 JSON 编解码、迁移与原子文件 IO
     │       ├── StorageSchema.java
     │       ├── SchemaMigrator.java
@@ -174,6 +197,9 @@ NovelWriter/
         ├── BarChartView.java
         ├── SegmentedView.java    # 带滑动胶囊与颜色过渡的分段控件
         ├── MaterialSwitch.java
+        ├── ProofreadUnderlineSpan.java # 校对命中片段的粉色底纹 + 红色下划线
+        ├── ProofreadPanel.java         # 参考图同款校对底部面板（页签 / 手风琴 / 忽略 / 修改）
+        ├── AiSettingsPanel.java        # 模型配置与校对偏好表单（设置页与编辑器弹窗复用）
         ├── HomeScreen.java
         ├── BookScreen.java
         ├── WorkbenchScreen.java  # 书内工作台：大纲 / 设定素材 / 统计版本

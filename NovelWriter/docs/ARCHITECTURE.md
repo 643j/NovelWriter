@@ -26,7 +26,10 @@ src/com/mojian/writer/
 │   ├── EditHistory.java       # 撤销/重做合并窗口与 100 步上限
 │   ├── WritingSession.java    # 每日目标、跨午夜计数
 │   ├── ManuscriptFormatter.java
-│   └── TextSearch.java        # 查找/替换、大小写不敏感搜索、摘要
+│   ├── TextSearch.java        # 查找/替换、大小写不敏感搜索、摘要
+│   ├── ProofreadChunker.java  # 校对分段（精确分区，映射回整章偏移）
+│   ├── ProofreadMatcher.java  # 原文片段 → UTF-16 偏移（精确/忽略空白/模糊）与编辑平移
+│   └── ProofreadPrompts.java  # 校对提示词与上下文拼装
 ├── data/
 │   ├── Store.java             # 应用状态门面：CRUD、统计查询、偏好代理
 │   ├── SettingsRepository.java# SharedPreferences 读取、写入与默认值
@@ -34,6 +37,13 @@ src/com/mojian/writer/
 │   ├── SettingsSnapshot.java  # 备份与偏好之间的值对象
 │   ├── SettingLimits.java     # 偏好范围常量
 │   ├── ExportRepository.java  # MediaStore / 文件导出与备份发现
+│   ├── ai/                    # 大模型接入（纯 Java，JVM 可测）
+│   │   ├── AiHttpClient.java      # HttpURLConnection、超时、取消
+│   │   ├── AiJsonCodec.java       # OpenAI 兼容 / Anthropic / Gemini 编解码与容错解析
+│   │   ├── AiProofreader.java     # 分段调度、兼容回退、测试连接、模型列表
+│   │   ├── AiPresets.java         # 服务商预设模板
+│   │   ├── AiException.java
+│   │   └── AiSettingsStore.java   # 模型配置私有偏好（不进入备份）
 │   └── storage/               # 格式、迁移与原子文件 IO
 │       ├── StorageSchema.java # 版本号与字段名常量
 │       ├── SchemaMigrator.java# 有序迁移管线；拒绝未来版本
@@ -45,6 +55,9 @@ src/com/mojian/writer/
     ├── Widgets.java           # 卡片、按钮、输入框、弹窗、分类图标/配色
     ├── ChoiceGroup.java       # 单选标签网格/行，供新建/编辑作品复用
     ├── Ui.java                # dp/sp、Drawable、时间/文件大小/数字格式
+    ├── ProofreadUnderlineSpan.java  # 校对高亮 Span
+    ├── ProofreadPanel.java          # 校对底部面板
+    ├── AiSettingsPanel.java         # 模型配置表单（设置页 / 编辑器弹窗复用）
     ├── Theme.java / Motion.java / Typography.java
     ├── CoverView.java / RingProgressView.java / LinearProgressView.java / BarChartView.java
     └── HomeScreen / BookScreen / WorkbenchScreen / EditorScreen / StatsScreen / SettingsScreen
@@ -93,6 +106,39 @@ src/com/mojian/writer/
 - 所有 key 集中在 `SettingsRepository`，名称与历史版本保持一致。
 - 细粒度动效 key 由 `MotionFeature.PREF_KEYS` 统一定义，`Motion.FEATURE_*` 常量是其别名；`DomainBehaviorTest` 锁定 9 个 key 的名称与顺序，防止无意破坏已保存偏好。
 
+## AI 校对与大模型接入
+
+### 边界与依赖
+
+- `data/ai/` 与 `domain/Proofread*` **不依赖 Android SDK**（仅使用 `org.json` 与 JDK 网络 API），因此 `AiProofreadTest` 可以在普通 JVM 上用本地 `HttpServer` 做端到端测试；`AiSettingsStore` 是唯一依赖 Android `SharedPreferences` 的类。
+- `EditorScreen` 只负责会话状态（当前建议、页签、选中项、高亮、撤销）与线程调度；界面展示由 `ProofreadPanel` 承担，模型配置表单由 `AiSettingsPanel` 承担（设置页 `PAGE_AI` 与编辑器全屏弹窗复用同一实现）。
+- `Store` 暴露 AI 配置门面（`getAiProfiles / getActiveAiProfile / saveAiProfile / setActiveAiProfile / deleteAiProfile / isAiConservative / getAiExtraPrompt / isAiReady`），界面不直接触碰 `SharedPreferences`。
+
+### 三种协议
+
+| 协议 | 默认地址推导 | 鉴权 | 请求体 | 响应文本提取 |
+| --- | --- | --- | --- | --- |
+| OpenAI 兼容 | `…/v1` → `…/v1/chat/completions` | `Authorization: Bearer` | `messages` + `max_tokens` + `temperature` | `choices[0].message.content`（兼容数组分段与 `text`） |
+| Anthropic | 根地址 → `/v1/messages` | `x-api-key` + `anthropic-version` | `system` + `messages` + `max_tokens` | `content[]` 中 `type=text` 的块（跳过 thinking） |
+| Google Gemini | `/v1beta` → `/models/{model}:generateContent` | `x-goog-api-key`（或 `?key=`） | `systemInstruction` + `contents` + `generationConfig` | `candidates[0].content.parts[]`（跳过 `thought`） |
+
+- Base URL 容错：自动补全协议（本机 / 内网地址缺省用 `http://`，其余 `https://`）、兼容用户直接粘贴完整 `/chat/completions` 地址、自动拼接 `/models` 列表地址。
+- 兼容回退：若 400 错误提示不支持 `temperature` 或 `max_tokens`，自动改用去掉 temperature / `max_completion_tokens` 的请求体重试；网络错误、5xx、408 或模型文本格式异常时自动重试一次。
+- 错误可读性：将 HTTP 状态码映射为中文说明，并保留服务端 `message` 与网关 `gateway_hint`。
+
+### 提示词与原文定位
+
+- 提示词要求模型只返回 `{"issues":[{"type","original","suggestion","reason","tag"}]}`，`original` 必须逐字复制原文片段，**不要求模型计算字符下标**（模型下标不可靠）。
+- `ProofreadChunker` 按换行优先、句末标点次之的边界把整章或选区切成不超过 2400 字的连续分段，保证每段偏移能直接映射回整章。
+- `ProofreadMatcher` 对模型返回的每条 `original` 依次尝试：精确匹配 → 去除空白后的匹配（回映到原文偏移）→ 保守模糊匹配（≤15% 字符差异，仅在长句且锚点命中时）；短片段优先占位，重叠的宽泛建议被丢弃，最终断言 `original == text.substring(start, end)`。
+- 应用某条建议后，其余建议按编辑区间平移并重新校验原文；手动编辑 / 撤销重做后由 `reconcileProofAfterManualEdit` 重定位或移除失效建议，避免错位替换。
+
+### 隐私与数据
+
+- API Key 存于独立 `mojian_ai_prefs`，**不写入** `SettingsSnapshot` 与 JSON 备份。
+- 只有主动触发校对、测试连接或拉取模型列表时才发起网络请求；取消校对会立即 `disconnect()` 并递增运行代号，过期回调不会写入界面。
+- 校对文本只发送给用户配置的接口地址；`AndroidManifest.xml` 仅新增 `INTERNET` 权限与 `usesCleartextTraffic`（供本地 / 内网模型服务使用）。
+
 ## 迁移开发流程
 
 修改任何持久化结构时按以下顺序操作：
@@ -113,6 +159,7 @@ cd NovelWriter
 
 - `tests/support/org/json/` 是仅用于 JVM 测试的极简 `org.json` 兼容实现，不会被 `build.sh` 打包进 APK；APK 始终使用 Android Framework 自带的 `org.json`。
 - 测试覆盖：`Chapter`/`Book` 基础规则、书架筛选排序、撤销重做窗口、跨午夜写作会话、一键排版、查找替换、动效 key 契约，以及 library v1 / stats v1 / backup v1 旧数据 fixture 迁移和往返。
+- `AiProofreadTest` 覆盖：三种协议端点推导、请求体与请求头、响应文本提取、容错 JSON 解析、精确 / 忽略空白 / 模糊偏移匹配、编辑后偏移平移与重定位、分段精确分区、配置序列化往返、备份不含密钥字段，以及用本地 `HttpServer` 模拟 OpenAI 兼容 / Anthropic / Gemini 服务端的端到端校对（多分段、401、参数回退、模型列表）。
 
 ## 后续扩展建议
 
